@@ -27,6 +27,8 @@ export interface Tab {
 }
 
 export interface Note {
+  revision?: number;
+  changeId?: string;
   id: string;
   userId: string;
   notebookId: string;

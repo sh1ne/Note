@@ -1,0 +1,94 @@
+import { collection, doc, getDocsFromServer, query, runTransaction, where, writeBatch } from 'firebase/firestore';
+import { db, auth } from './config';
+import { Note } from '@/lib/types';
+import { acknowledge, getSyncQueue, matches, Pending } from '@/lib/utils/localStorage';
+
+const assertOwner = (uid: string) => {
+  if (!navigator.onLine || auth.currentUser?.uid !== uid) throw Error('Waiting for sign-in or connection');
+};
+
+async function upload(item: Pending & {data: Note}) {
+  const note = item.data;
+  const ref = doc(db, 'notes', note.id);
+  const uid = note.userId;
+  assertOwner(uid);
+  if (item.create) {
+    // Reuse both IDs across crashes. The owner-filtered query also works with
+    // older rules which disallow reading a document that does not exist.
+    const existing = await getDocsFromServer(query(collection(db, 'notes'),
+      where('userId', '==', uid), where('id', '==', note.id)));
+    if (existing.empty) {
+      assertOwner(uid);
+      const saved = { ...note, changeId: item.changeId!, revision: 1 };
+      const batch = writeBatch(db);
+      if (note.tabId !== 'staple') {
+        batch.set(doc(db, 'tabs', note.tabId), { id: note.tabId, name: note.title, icon: '📄',
+          order: 0, isLocked: false, isStaple: false, createdAt: note.createdAt, notebookId: note.notebookId });
+      }
+      batch.set(ref, saved);
+      await batch.commit();
+      return { saved, conflict: false };
+    }
+  }
+  return runTransaction(db, async transaction => {
+    assertOwner(uid);
+    const snapshot = await transaction.get(ref);
+    const data = snapshot.data();
+    if (!data || data.userId !== uid || data.notebookId !== note.notebookId) {
+      throw Error('Original unavailable. Draft retained on this device.');
+    }
+    const remote = { ...data, id: ref.id, createdAt: data.createdAt.toDate(),
+      updatedAt: data.updatedAt.toDate(), deletedAt: data.deletedAt?.toDate() ?? null } as Note;
+    if (!remote.deletedAt && matches(remote, note)) return { saved: remote, conflict: false };
+    if (remote.deletedAt || !matches(item.base, remote)) return { saved: remote, conflict: true };
+    const updates = { title: note.title, content: note.content, contentPlain: note.contentPlain,
+      images: note.images, updatedAt: new Date(), changeId: item.changeId!, revision: (remote.revision || 0) + 1 };
+    assertOwner(uid);
+    transaction.update(ref, updates);
+    if (note.tabId !== 'staple' && remote.tabId === note.tabId && remote.title !== note.title) {
+      transaction.update(doc(db, 'tabs', note.tabId), { name: note.title });
+    }
+    return { saved: { ...remote, ...updates }, conflict: false };
+  });
+}
+
+async function drain(uid: string) {
+  const queue = await getSyncQueue(uid);
+  for (const item of queue) {
+    if (!navigator.onLine || auth.currentUser?.uid !== uid) break;
+    window.dispatchEvent(new CustomEvent('note-syncing', {detail: {noteId: item.noteId}}));
+    try {
+      const { saved, conflict } = await upload(item);
+      const ack = await acknowledge(item, saved, conflict);
+      if (!ack) {
+        requested = true;
+        continue;
+      }
+      if (auth.currentUser?.uid !== uid) break;
+      localStorage.setItem('lastSyncTime:' + uid, String(Date.now()));
+      window.dispatchEvent(new CustomEvent('note-synced', { detail: { noteId: saved.id, saved, copy: ack.copy } }));
+      if (ack.copy) window.dispatchEvent(new CustomEvent('note-conflict', {detail: ack.copy}));
+    } catch (error) {
+      window.dispatchEvent(new CustomEvent('note-sync-error', { detail: {noteId: item.noteId, error} }));
+    }
+  }
+}
+
+let active: Promise<void> | null = null;
+let requested = false;
+export function syncNow(): Promise<void> {
+  requested = true;
+  if (active) return active;
+  active = (async () => {
+    while (requested) {
+      requested = false;
+      const uid = auth.currentUser?.uid;
+      if (!uid || !navigator.onLine) return;
+      if (navigator.locks) await navigator.locks.request('note-sync', () => drain(uid));
+      else await drain(uid);
+    }
+  })().catch(error => {
+    window.dispatchEvent(new CustomEvent('note-sync-error', {detail: {error}}));
+  }).finally(() => { active = null; });
+  return active;
+}

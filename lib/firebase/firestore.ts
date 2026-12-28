@@ -1,5 +1,5 @@
 import {
-  collection,
+  collection, QueryDocumentSnapshot,
   doc,
   getDoc,
   getDocs,
@@ -411,126 +411,43 @@ export const createNote = async (note: Omit<Note, 'id'>) => {
   return noteRef.id;
 };
 
-export const getNotes = async (
-  notebookId: string,
-  tabId?: string,
-  userId?: string
-): Promise<Note[]> => {
-  // Build query with userId to ensure security rules can validate
-  const constraints = [
-    where('notebookId', '==', notebookId),
-    where('deletedAt', '==', null)
-  ];
-  
-  if (userId) {
-    constraints.push(where('userId', '==', userId));
-  }
-  
-  if (tabId && tabId !== 'staple') {
-    constraints.push(where('tabId', '==', tabId));
-  }
-  
-  const q = query(collection(db, 'notes'), ...constraints);
-  const snapshot = await getDocs(q);
-  const notes = snapshot.docs.map((doc) => {
-    const data = doc.data();
-    // Ensure images array exists - extract from content if missing
-    let images = data.images || [];
-    if (!Array.isArray(images) || images.length === 0) {
-      // Extract images from HTML content if images array is missing or empty
-      const content = data.content || '';
-      if (content && typeof content === 'string') {
-        const extractedUrls = extractImageUrls(content);
-        if (extractedUrls.length > 0) {
-          images = extractedUrls;
-        }
-      }
-    }
-    return {
-    id: doc.id,
-      ...data,
-      images: images, // Ensure images array is always present
-      createdAt: data.createdAt.toDate(),
-      updatedAt: data.updatedAt.toDate(),
-      deletedAt: data.deletedAt?.toDate() || null,
-    };
-  }) as Note[];
-  
-  // Sort client-side to avoid index requirement
-  return notes.sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
-};
+export function readNote(snapshot: QueryDocumentSnapshot): Note {
+  const data = snapshot.data();
+  return {
+    ...data, id: snapshot.id, content: data.content || '', contentPlain: data.contentPlain || '',
+    images: data.images?.length ? data.images : extractImageUrls(data.content),
+    createdAt: data.createdAt.toDate(), updatedAt: data.updatedAt.toDate(),
+    deletedAt: data.deletedAt?.toDate() || null,
+  } as Note;
+}
 
-export const updateNote = async (noteId: string, updates: Partial<Note>) => {
-  const noteRef = doc(db, 'notes', noteId);
-  const updateData = {
-    ...updates,
-    updatedAt: Timestamp.now(),
-  };
-  
-  // Get note title for better logging (if available in updates)
-  const noteTitle = updates.title || 'unknown';
-  
-  console.log('[Firestore] Syncing note to cloud:', {
-    noteId,
-    title: noteTitle,
-    updates: Object.keys(updates),
-    timestamp: new Date().toISOString(),
-  });
-  
-    try {
-      // First, try to get the current note to verify it exists and log its current state
-      const currentNote = await getDoc(noteRef);
-      if (!currentNote.exists()) {
-        console.error('[Firestore] ❌ Note does not exist in Firestore:', noteId);
-        throw new Error(`Note ${noteId} does not exist in Firestore`);
-      }
-      
-      const currentData = currentNote.data();
-      const currentNotebookId = currentData.notebookId;
-      const newNotebookId = updates.notebookId;
-      
-      // Check if notebookId is being updated and log a warning
-      if (newNotebookId && newNotebookId !== currentNotebookId) {
-        console.warn('[Firestore] ⚠️ Note notebookId mismatch detected:', {
-          noteId,
-          title: noteTitle,
-          currentNotebookId,
-          newNotebookId,
-          action: 'Updating notebookId to match current notebook',
-        });
-      }
-      
-      console.log('[Firestore] Current note in Firestore:', {
-        noteId,
-        title: currentData.title || 'unknown',
-        notebookId: currentNotebookId,
-        lastUpdated: currentData.updatedAt?.toDate?.()?.toISOString() || 'unknown',
-      });
-      
-      await updateDoc(noteRef, updateData);
-      
-      console.log('[Firestore] ✅ Successfully synced note to cloud:', {
-        noteId,
-        title: noteTitle,
-        updatedAt: new Date().toISOString(),
-        notebookId: newNotebookId || currentNotebookId,
-      });
-    } catch (error: any) {
-      console.error('[Firestore] ❌ Error syncing note:', {
-        noteId,
-        title: noteTitle,
-        error: error.message,
-        code: error.code,
-      });
-      throw error;
-    }
-};
+export async function getNotes(notebookId: string, tabId: string | undefined, userId: string): Promise<Note[]> {
+  const { getAllNotesLocally, cacheRemote } = await import('../utils/localStorage');
+  let notes: Note[];
+  if (!navigator.onLine) {
+    notes = (await getAllNotesLocally()).filter(n => n.userId === userId && n.notebookId === notebookId && !n.deletedAt);
+  } else {
+    const q = query(collection(db, 'notes'), where('notebookId', '==', notebookId),
+      where('userId', '==', userId), where('deletedAt', '==', null));
+    const snapshot = await getDocs(q);
+    if (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) {
+      notes = (await getAllNotesLocally()).filter(n => n.userId === userId && n.notebookId === notebookId && !n.deletedAt);
+    } else notes = await cacheRemote(snapshot.docs.map(readNote), userId, notebookId, true);
+  }
+  return notes.filter(n => !tabId || n.tabId === tabId).sort((a,b) => b.updatedAt.getTime() - a.updatedAt.getTime());
+}
 
 export const deleteNote = async (noteId: string) => {
+  const { isPending, getDB } = await import('../utils/localStorage');
+  if (!navigator.onLine || await isPending(noteId)) throw Error('Sync this note before deleting it.');
   const noteRef = doc(db, 'notes', noteId);
   await updateDoc(noteRef, {
     deletedAt: Timestamp.now(),
   });
+  const database = await getDB();
+  const tx = database.transaction(['notes','syncQueue'], 'readwrite');
+  if (!(await tx.objectStore('syncQueue').getKey(noteId))) await tx.objectStore('notes').delete(noteId);
+  await tx.done;
 };
 
 export const restoreNote = async (noteId: string) => {
@@ -610,77 +527,6 @@ export const deleteAllTabsForUser = async (userId: string, keepStapleTabs: boole
   return totalDeleted;
 };
 
-/**
- * Clean up orphaned tabs - tabs that belong to notebooks that don't exist
- * or tabs that don't have corresponding notes (for non-staple tabs)
- */
-export const cleanupOrphanedTabs = async (userId: string): Promise<{ deleted: number; orphaned: Array<{ tabId: string; tabName: string; reason: string }> }> => {
-  // Get all notebooks for user
-  const notebooks = await getNotebooks(userId);
-  const notebookIds = new Set(notebooks.map(nb => nb.id));
-  
-  // Get all tabs for user's notebooks
-  const tabsRef = collection(db, 'tabs');
-  const tabsSnapshot = await getDocs(tabsRef);
-  
-  const orphaned: Array<{ tabId: string; tabName: string; reason: string }> = [];
-  let deletedCount = 0;
-  
-  for (const tabDoc of tabsSnapshot.docs) {
-    const tabData = tabDoc.data();
-    const tabId = tabDoc.id;
-    const tabNotebookId = tabData.notebookId;
-    
-    // Skip if tab has no notebookId
-    if (!tabNotebookId) {
-      continue;
-    }
-    
-    // Check if tab belongs to a notebook that doesn't exist (orphaned)
-    if (!notebookIds.has(tabNotebookId)) {
-      orphaned.push({
-        tabId,
-        tabName: tabData.name || 'Unknown',
-        reason: `Notebook does not exist`
-      });
-      
-      // Delete orphaned tab
-      try {
-        await deleteDoc(doc(db, 'tabs', tabId));
-        deletedCount++;
-      } catch (error) {
-        console.error(`Error deleting orphaned tab ${tabId}:`, error);
-      }
-      continue;
-    }
-    
-    // For non-staple tabs in user's notebooks, check if they have a corresponding note
-    if (!tabData.isStaple) {
-      const notes = await getNotes(tabNotebookId, tabId, userId);
-      // Filter out deleted notes
-      const activeNotes = notes.filter(n => !n.deletedAt);
-      if (activeNotes.length === 0) {
-        // Tab has no active notes - it's orphaned
-        orphaned.push({
-          tabId,
-          tabName: tabData.name || 'Unknown',
-          reason: 'No corresponding notes found'
-        });
-        
-        // Delete orphaned tab
-        try {
-          await deleteDoc(doc(db, 'tabs', tabId));
-          deletedCount++;
-        } catch (error) {
-          console.error(`Error deleting orphaned tab ${tabId}:`, error);
-        }
-      }
-    }
-  }
-  
-  return { deleted: deletedCount, orphaned };
-};
-
 export const getDeletedNotes = async (
   notebookId: string,
   userId?: string
@@ -720,6 +566,7 @@ export const getDeletedNotes = async (
 export const getUserPreferences = async (
   userId: string
 ): Promise<UserPreferences | null> => {
+  if (!navigator.onLine) return null;
   const prefRef = doc(db, 'userPreferences', userId);
   const snapshot = await getDoc(prefRef);
   if (snapshot.exists()) {

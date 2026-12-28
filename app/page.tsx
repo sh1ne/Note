@@ -1,59 +1,32 @@
 'use client';
 
 import { useEffect } from 'react';
-import { useRouter, usePathname } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
+import { useRoute, navigate } from '@/lib/navigation';
+import Book from '@/components/dashboard/Book';
+import Start from '@/components/dashboard/Start';
+import Notebook from '@/components/dashboard/Notebook';
+import Editor from '@/components/dashboard/Editor';
+import Settings from '@/components/dashboard/Settings';
 import LoadingSpinner from '@/components/common/LoadingSpinner';
-import { traceLoginNav } from '@/lib/utils/loginNavTrace';
-import { isAuthenticated } from '@/lib/utils/authState';
 
+// The same client shell handles bookmarked URLs and offline launches at any URL.
 export default function Home() {
-  const router = useRouter();
-  const pathname = usePathname();
   const { user, loading } = useAuth();
-
-  // CRITICAL FIX: If we're on a dashboard/auth route, don't render anything
-  // The dashboard layout will handle it
-  if (pathname && pathname !== '/' && (pathname.startsWith('/base/') || pathname.startsWith('/notebook') || pathname.startsWith('/login'))) {
-    console.log('[HomePage] Already on dashboard/auth route, returning null:', pathname);
-    return null;
-  }
-
+  const route = useRoute();
   useEffect(() => {
-    
-    // CRITICAL FIX: Don't redirect if we're offline and have IndexedDB auth
-    // This prevents redirects when service worker returns root HTML for uncached routes
-    const checkAuthAndRedirect = async () => {
-      if (loading) return;
-      
-      const isOffline = typeof window !== 'undefined' && !navigator.onLine;
-      
-      // If offline, check IndexedDB auth state first
-      if (isOffline && !user) {
-        try {
-          const hasAuth = await isAuthenticated();
-          if (hasAuth) {
-            // IndexedDB has auth - redirect to notebook instead of login
-            console.log('[HomePage] Offline: IndexedDB has auth, redirecting to notebook');
-            router.push('/notebook');
-            return;
-          }
-        } catch (error) {
-          console.error('[HomePage] Error checking IndexedDB auth:', error);
-        }
-      }
-      
-      // Normal flow: redirect based on user state
-      if (user) {
-        router.push('/notebook');
-      } else {
-        traceLoginNav('HomePage_no_user');
-        router.push('/login');
-      }
-    };
-    
-    checkAuthAndRedirect();
-  }, [user, loading, router, pathname]);
-
-  return <LoadingSpinner message="Loading..." />;
+    if (!loading && !user && navigator.onLine) {
+      const target = location.pathname + location.search;
+      location.replace('/login?returnTo=' + encodeURIComponent(target));
+    }
+  }, [loading, user]);
+  if (loading || !route) return <LoadingSpinner message="Opening notes…" />;
+  if (!user) return <p className="p-6">Connect to the internet and sign in to open your notes.</p>;
+  const [book, note] = route.pathname.split('/').filter(Boolean);
+  const key = user.uid + ':' + route.pathname;
+  if (!book || book === 'notebook') return <Start key={key} />;
+  return <Book key={user.uid + ':' + book} slug={book} uid={user.uid}>
+    {note === 'more' ? <Settings key={key} /> :
+     note ? <Editor key={key + route.search} /> : <Notebook key={key} />}
+  </Book>;
 }

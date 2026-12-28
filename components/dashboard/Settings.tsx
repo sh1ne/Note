@@ -1,20 +1,22 @@
 'use client';
 
-import { useParams, useRouter } from 'next/navigation';
+import { navigate as router } from '@/lib/navigation';
+import { syncNow } from '@/lib/firebase/noteSync';
+import { useBook } from './Book';
 import { useAuth } from '@/contexts/AuthContext';
 import { logOut } from '@/lib/firebase/auth';
 import { useTheme } from '@/contexts/ThemeContext';
 import { getNotebooks, getNotes, getNotebookBySlug, createNote, createTab, deleteNotebook, updateUserPreferences } from '@/lib/firebase/firestore';
 import { Notebook, Note } from '@/lib/types';
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
+
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import Toast from '@/components/common/Toast';
 import { createSlug } from '@/lib/utils/slug';
 import BottomNav from '@/components/layout/BottomNav';
 import { useTabs } from '@/hooks/useTabs';
 import { useTabNavigation } from '@/hooks/useTabNavigation';
-import { generateUniqueNoteTitle } from '@/lib/utils/noteHelpers';
+import { newNote } from '@/lib/utils/noteHelpers';
 
 function StorageUsageDisplay({ userId }: { userId: string }) {
   const [usage, setUsage] = useState<{ notes: number; estimatedSize: string } | null>(null);
@@ -29,7 +31,7 @@ function StorageUsageDisplay({ userId }: { userId: string }) {
     try {
       const { getNotebooks } = await import('@/lib/firebase/firestore');
       const notebooks = await getNotebooks(userId);
-      
+
       // Get notes from all notebooks
       let totalNotes = 0;
       for (const notebook of notebooks) {
@@ -38,7 +40,7 @@ function StorageUsageDisplay({ userId }: { userId: string }) {
       const regularNotes = notes.filter((n) => n && n.tabId !== 'staple' && !n.deletedAt);
         totalNotes += regularNotes.length;
       }
-      
+
       // Rough estimate: each note ~1-5KB, images are stored separately
       const estimatedBytes = totalNotes * 3000; // 3KB average per note
       const estimatedMB = (estimatedBytes / (1024 * 1024)).toFixed(2);
@@ -96,8 +98,8 @@ function formatRelativeTime(date: Date): string {
   } else if (diffDays < 7) {
     return `${diffDays}d ago`;
   } else {
-    return date.toLocaleDateString('en-US', { 
-      month: 'short', 
+    return date.toLocaleDateString('en-US', {
+      month: 'short',
       day: 'numeric',
       hour: 'numeric',
       minute: '2-digit'
@@ -106,12 +108,11 @@ function formatRelativeTime(date: Date): string {
 }
 
 export default function MorePage() {
-  const params = useParams();
-  const router = useRouter();
+
   const { user } = useAuth();
   const { theme, setTheme } = useTheme();
-  const notebookSlug = params.notebookSlug as string;
-  const [notebookId, setNotebookId] = useState<string | null>(null);
+  const notebookSlug = location.pathname.split('/')[1];
+  const { notebookId } = useBook();
   const [notebooks, setNotebooks] = useState<Notebook[]>([]);
   const [notebookNoteCounts, setNotebookNoteCounts] = useState<Record<string, number>>({});
   const [showDefaultConfirm, setShowDefaultConfirm] = useState<{ notebookId: string; notebookName: string } | null>(null);
@@ -134,7 +135,7 @@ export default function MorePage() {
   const [showDeletePermanentConfirm, setShowDeletePermanentConfirm] = useState<{ noteId: string; noteTitle: string } | null>(null);
 
   // Use tabs for bottom navigation
-  const { tabs, activeTabId, setActiveTabId, getTabById, refreshTabs } = useTabs({ 
+  const { tabs, activeTabId, setActiveTabId, getTabById } = useTabs({
     notebookId: notebookId || '',
     defaultTabName: 'More'
   });
@@ -155,26 +156,7 @@ export default function MorePage() {
     }
   }, [tabs, notebookId, setActiveTabId]);
 
-  // Look up notebook by slug
-  useEffect(() => {
-    const loadNotebook = async () => {
-      if (!user || !notebookSlug) return;
-      
-      try {
-        const notebook = await getNotebookBySlug(user.uid, notebookSlug);
-        if (!notebook) {
-          router.push('/');
-          return;
-        }
-        setNotebookId(notebook.id);
-      } catch (err) {
-        console.error('Error loading notebook:', err);
-        router.push('/');
-      }
-    };
-    
-    loadNotebook();
-  }, [user, notebookSlug, router]);
+
 
   useEffect(() => {
     if (user) {
@@ -192,7 +174,7 @@ export default function MorePage() {
       if (typeof window !== 'undefined') {
         document.documentElement.removeAttribute('data-font-size');
       }
-      
+
       const { getUserPreferences } = await import('@/lib/firebase/firestore');
       const prefs = await getUserPreferences(user.uid);
       if (prefs?.fontSize && ['small', 'medium', 'large'].includes(prefs.fontSize)) {
@@ -228,7 +210,7 @@ export default function MorePage() {
 
   const loadLastSyncTime = () => {
     if (typeof window !== 'undefined') {
-      const lastSync = localStorage.getItem('lastSyncTime');
+      const lastSync = localStorage.getItem('lastSyncTime:' + user?.uid);
       if (lastSync) {
         setLastSyncTime(new Date(parseInt(lastSync)));
       }
@@ -239,9 +221,9 @@ export default function MorePage() {
   // Monitor online/offline status
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    
+
     setIsOnline(navigator.onLine);
-    
+
     const handleOnline = () => {
       setIsOnline(true);
       setSyncError(null);
@@ -249,10 +231,10 @@ export default function MorePage() {
     const handleOffline = () => {
       setIsOnline(false);
     };
-    
+
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
-    
+
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
@@ -262,43 +244,14 @@ export default function MorePage() {
   // Check sync queue and listen for sync events
   useEffect(() => {
     if (typeof window === 'undefined' || !user) return;
-    
+
     const checkSyncQueue = async () => {
       try {
         const { getSyncQueue } = await import('@/lib/utils/localStorage');
-        const queue = await getSyncQueue();
-        // Include test items in count for testing purposes (they'll be skipped during actual sync)
-        // This allows the Test Pending button to work properly
+        const queue = await getSyncQueue(user.uid);
         setPendingSyncCount(queue.length);
-        // Filter out test items only for clearing sync start time
-        const realQueueItems = queue.filter(item => !item.noteId.startsWith('test-pending-'));
-        // Don't set isSyncing based on queue - only sync events should control that
-        // Only clear sync start time if queue is empty
-        if (realQueueItems.length === 0 && syncStartTime && !isSyncing) {
-          setSyncStartTime(null);
-        }
       } catch (error) {
         console.error('Error checking sync queue:', error);
-      }
-    };
-
-    // Verify sync connection on mount by checking if we can read from Firestore
-    const verifySyncConnection = async () => {
-      try {
-        // Just check if we can access Firestore - this verifies connection
-        const { getNotes } = await import('@/lib/firebase/firestore');
-        if (notebookId && user) {
-          // Try to read notes (lightweight operation to verify connection)
-          await getNotes(notebookId, undefined, user.uid);
-          // If successful and no sync history, set a connection verified timestamp
-          if (!lastSyncTime) {
-            // Don't set lastSyncTime, but we know connection works
-            // The actual sync will happen when notes are edited
-          }
-        }
-      } catch (error) {
-        console.error('Error verifying sync connection:', error);
-        setSyncError('Cannot connect to cloud. Check your internet connection.');
       }
     };
 
@@ -311,7 +264,7 @@ export default function MorePage() {
 
     const handleSync = () => {
       const now = Date.now();
-      localStorage.setItem('lastSyncTime', now.toString());
+      localStorage.setItem('lastSyncTime:' + user?.uid, now.toString());
       setLastSyncTime(new Date(now));
       setIsSyncing(false);
       setSyncStartTime(null);
@@ -323,13 +276,7 @@ export default function MorePage() {
     };
 
     const handleSyncError = (event: Event) => {
-      const customEvent = event as CustomEvent;
-      const error = customEvent.detail?.error;
-      // Don't show error for test items
-      if (customEvent.detail?.noteId?.startsWith('test-pending-')) {
-        console.log('[Sync] Ignoring error for test item');
-        return;
-      }
+      setIsSyncing(false);
       setSyncError(`Failed to sync note. Will retry automatically.`);
     };
 
@@ -337,14 +284,14 @@ export default function MorePage() {
     window.addEventListener('note-syncing', handleSyncStart);
     window.addEventListener('note-synced', handleSync);
     window.addEventListener('note-sync-error', handleSyncError);
-    
+
     // Check sync queue and last sync time periodically
     checkSyncQueue();
-    verifySyncConnection(); // Verify connection on mount
-    
+
+
     const interval = setInterval(() => {
       checkSyncQueue();
-      const lastSync = localStorage.getItem('lastSyncTime');
+      const lastSync = localStorage.getItem('lastSyncTime:' + user?.uid);
       if (lastSync) {
         setLastSyncTime(new Date(parseInt(lastSync)));
       }
@@ -356,7 +303,7 @@ export default function MorePage() {
       window.removeEventListener('note-sync-error', handleSyncError);
       clearInterval(interval);
     };
-  }, [syncStartTime, notebookId, user, lastSyncTime]);
+  }, [notebookId, user]);
 
   // Update sync duration timer when syncing
   useEffect(() => {
@@ -384,7 +331,7 @@ export default function MorePage() {
         return a.name.localeCompare(b.name);
       });
       setNotebooks(sorted);
-      
+
       // Load note counts for each notebook
       const counts: Record<string, number> = {};
       for (const notebook of sorted) {
@@ -409,7 +356,7 @@ export default function MorePage() {
 
   const handleCreateNotebook = async () => {
     if (!notebookNameInput.trim() || !user) return;
-    
+
                   try {
                     const { createNotebook, createTab, createNote } = await import('@/lib/firebase/firestore');
                     const newNotebookId = await createNotebook({
@@ -489,12 +436,12 @@ export default function MorePage() {
 
   const handleRenameNotebook = async () => {
     if (!showRenameDialog || !notebookNameInput.trim() || notebookNameInput.trim() === showRenameDialog.currentName || !user) return;
-    
+
     try {
       const { updateNotebook } = await import('@/lib/firebase/firestore');
       await updateNotebook(showRenameDialog.notebookId, { name: notebookNameInput.trim() });
       await loadNotebooks();
-      
+
       // If this is the current notebook, redirect to new slug
       if (showRenameDialog.notebookId === notebookId) {
         const updatedNotebooks = await getNotebooks(user.uid);
@@ -503,7 +450,7 @@ export default function MorePage() {
           router.push(`/${updatedNotebook.slug}/more`);
         }
       }
-      
+
       setShowRenameDialog(null);
       setNotebookNameInput('');
     } catch (error) {
@@ -514,10 +461,16 @@ export default function MorePage() {
 
   const handleLogout = async () => {
     try {
+      if (!navigator.onLine) {
+        alert('Connect before signing out so pending edits can sync.');
+        return;
+      }
+      await syncNow();
+      const { getSyncQueue } = await import('@/lib/utils/localStorage');
+      if (user && (await getSyncQueue(user.uid)).length &&
+          !confirm('Some edits are still on this device. Sign out and sync them next time you sign in?')) return;
       await logOut();
-      const { traceLoginNav } = await import('@/lib/utils/loginNavTrace');
-      traceLoginNav('MorePage_logout');
-      router.push('/login');
+      router.replace('/login');
     } catch (error) {
       console.error('Error logging out:', error);
       alert('Error logging out. Please try again.');
@@ -660,7 +613,8 @@ export default function MorePage() {
                 >
                   <div className="flex items-center justify-between">
                     <div className="flex-1">
-                      <Link
+                      <a
+                        onClick={e => { e.preventDefault(); router.push('/' + notebook.slug); }}
                         href={`/${notebook.slug}`}
                         className="block"
                       >
@@ -675,7 +629,7 @@ export default function MorePage() {
                         {notebook.isDefault && (
                           <p className="text-xs text-text-secondary mt-1">Default</p>
                         )}
-                      </Link>
+                      </a>
                     </div>
                     <div className="flex items-center gap-2">
                       <button
@@ -738,7 +692,7 @@ export default function MorePage() {
         {/* Sync Status */}
         <div className="bg-bg-secondary rounded-lg p-4">
           <div className="flex items-center justify-between mb-3">
-            <h2 className="text-lg font-semibold">Sync Status (Auto Syncs to Firebase Firestore Cloud)</h2>
+            <h2 className="text-lg font-semibold">Sync status</h2>
             {isSyncing && syncStartTime ? (
               <span className="text-xs text-text-secondary">
                 Syncing... {syncDuration}s
@@ -755,8 +709,8 @@ export default function MorePage() {
             <div className={`w-3 h-3 rounded-full ${
               !isOnline
                 ? 'bg-red-500 animate-pulse'
-                : isSyncing 
-                ? 'bg-yellow-500 animate-pulse' 
+                : isSyncing
+                ? 'bg-yellow-500 animate-pulse'
                 : pendingSyncCount > 0
                 ? 'bg-orange-500 animate-pulse'
                 : lastSyncTime
@@ -768,8 +722,8 @@ export default function MorePage() {
             <p className="text-sm text-text-secondary">
               {!isOnline
                 ? 'Offline - saved locally only'
-                : isSyncing 
-                ? 'Syncing...' 
+                : isSyncing
+                ? 'Syncing...'
                 : pendingSyncCount > 0
                 ? `${pendingSyncCount} pending`
                 : lastSyncTime
@@ -781,8 +735,8 @@ export default function MorePage() {
             <div className="mt-2 p-2 bg-red-900/30 border border-red-600 rounded">
               <p className="text-xs text-red-300 font-semibold">⚠️ You're offline</p>
               <p className="text-xs text-red-200 mt-1">
-                Your notes are being saved locally and will sync to the cloud when you're back online. 
-                <strong> Your data is safe</strong> - nothing will be lost.
+                Your notes are being saved locally and will sync to the cloud when you're back online.
+                Keep this site’s data until syncing finishes.
               </p>
             </div>
           )}
@@ -796,370 +750,19 @@ export default function MorePage() {
               Sync error: {syncError}
             </p>
           )}
-          
-          {/* Sync Testing Panel - Development Only */}
-          {process.env.NODE_ENV === 'development' && (
-            <details className="mt-4 pt-4 border-t border-bg-primary">
-              <summary className="cursor-pointer text-sm font-semibold text-yellow-400 hover:text-yellow-300 mb-3">
-                🧪 Sync Testing & Edge Cases (Dev Only)
-              </summary>
-              <div className="space-y-3 mt-3">
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    onClick={async () => {
-                      const { addToSyncQueue, getSyncQueue } = await import('@/lib/utils/localStorage');
-                      const testNoteId = 'test-pending-' + Date.now();
-                      await addToSyncQueue(testNoteId, {
-                        title: 'Test Pending Note',
-                        content: 'This is a test to verify pending sync state',
-                      });
-                      const queue = await getSyncQueue();
-                      setPendingSyncCount(queue.length);
-                      setToast({ message: `Test item added. Queue: ${queue.length}`, type: 'info' });
-                      setTimeout(() => setToast(null), 2000);
-                    }}
-                    className="px-3 py-1.5 text-xs bg-orange-600 hover:bg-orange-700 text-white rounded transition-colors"
-                  >
-                    Add Test Item
-                  </button>
-                  
-                  <button
-                    onClick={async () => {
-                      if (!notebookId || !user) {
-                        setToast({ message: 'No notebook or user found', type: 'error' });
-                        setTimeout(() => setToast(null), 2000);
-                        return;
-                      }
-                      const { getNotes } = await import('@/lib/firebase/firestore');
-                      const { addToSyncQueue, getSyncQueue } = await import('@/lib/utils/localStorage');
-                      const notes = await getNotes(notebookId, undefined, user.uid);
-                      if (notes.length === 0) {
-                        setToast({ message: 'No notes found to test with', type: 'error' });
-                        setTimeout(() => setToast(null), 2000);
-                        return;
-                      }
-                      const testNote = notes[0];
-                      // Add a real note to queue (simulates a failed sync)
-                      console.log('[Sync Test] Adding real note to queue:', {
-                        noteId: testNote.id,
-                        title: testNote.title,
-                        notebookId: testNote.notebookId,
-                      });
-                      // Remove existing [QUEUED FOR TEST] tag if present to avoid duplicates
-                      await addToSyncQueue(testNote.id, {
-                        title: testNote.title.replace(/ \[QUEUED FOR TEST\]/g, ''),
-                        content: testNote.content.replace(/ \[QUEUED FOR TEST\]/g, '') + ' [QUEUED FOR TEST]',
-                        contentPlain: testNote.contentPlain.replace(/ \[QUEUED FOR TEST\]/g, '') + ' [QUEUED FOR TEST]',
-                      });
-                      const queue = await getSyncQueue();
-                      setPendingSyncCount(queue.length);
-                      console.log('[Sync Test] Queue after adding real note:', queue.length, 'items');
-                      setToast({ message: `Real note "${testNote.title}" added to queue. Will sync to Firebase!`, type: 'info' });
-                      setTimeout(() => setToast(null), 3000);
-                    }}
-                    className="px-3 py-1.5 text-xs bg-blue-600 hover:bg-blue-700 text-white rounded transition-colors"
-                  >
-                    Add Real Note to Queue
-                  </button>
-                  
-                  <button
-                    onClick={async () => {
-                      const { getSyncQueue } = await import('@/lib/utils/localStorage');
-                      const queue = await getSyncQueue();
-                      const queueInfo = queue.map(item => ({
-                        noteId: item.noteId,
-                        title: item.data.title || 'Untitled',
-                        isTest: item.noteId.startsWith('test-pending-'),
-                      }));
-                      console.log('[Sync Test] Queue contents:', queueInfo);
-                      setToast({ 
-                        message: `Queue: ${queue.length} items (${queueInfo.filter(i => !i.isTest).length} real, ${queueInfo.filter(i => i.isTest).length} test). Check console for details.`, 
-                        type: 'info' 
-                      });
-                      setTimeout(() => setToast(null), 4000);
-                    }}
-                    className="px-3 py-1.5 text-xs bg-purple-600 hover:bg-purple-700 text-white rounded transition-colors"
-                  >
-                    View Queue Contents
-                  </button>
-                  
-                  <button
-                    onClick={async () => {
-                      const { getSyncQueue, removeFromSyncQueue } = await import('@/lib/utils/localStorage');
-                      const queue = await getSyncQueue();
-                      for (const item of queue) {
-                        await removeFromSyncQueue(item.noteId);
-                      }
-                      setPendingSyncCount(0);
-                      setToast({ message: 'Queue cleared!', type: 'success' });
-                      setTimeout(() => setToast(null), 2000);
-                    }}
-                    className="px-3 py-1.5 text-xs bg-red-600 hover:bg-red-700 text-white rounded transition-colors"
-                  >
-                    Clear Queue
-                  </button>
-                  
-                  <button
-                    onClick={async () => {
-                      try {
-                        const { getNotes } = await import('@/lib/firebase/firestore');
-                        if (!notebookId || !user) {
-                          setToast({ message: 'No notebook or user found', type: 'error' });
-                          setTimeout(() => setToast(null), 2000);
-                          return;
-                        }
-                        const startTime = Date.now();
-                        await getNotes(notebookId, undefined, user.uid);
-                        const duration = Date.now() - startTime;
-                        setToast({ message: `✅ Firebase connected! Response time: ${duration}ms`, type: 'success' });
-                        setTimeout(() => setToast(null), 3000);
-                      } catch (error: any) {
-                        setToast({ message: `❌ Firebase error: ${error.message}`, type: 'error' });
-                        setTimeout(() => setToast(null), 3000);
-                      }
-                    }}
-                    className="px-3 py-1.5 text-xs bg-green-600 hover:bg-green-700 text-white rounded transition-colors"
-                  >
-                    Test Firebase Connection
-                  </button>
-                  
-                  <button
-                    onClick={async () => {
-                      if (!notebookId || !user) {
-                        setToast({ message: 'No notebook or user found', type: 'error' });
-                        setTimeout(() => setToast(null), 2000);
-                        return;
-                      }
-                      const { getNotes } = await import('@/lib/firebase/firestore');
-                      const notes = await getNotes(notebookId, undefined, user.uid);
-                      const firestoreNoteIds = new Set(notes.map(n => n.id));
-                      const { getSyncQueue } = await import('@/lib/utils/localStorage');
-                      const queue = await getSyncQueue();
-                      const realQueueItems = queue.filter(item => !item.noteId.startsWith('test-pending-'));
-                      const validItems = realQueueItems.filter(item => firestoreNoteIds.has(item.noteId));
-                      const invalidItems = realQueueItems.filter(item => !firestoreNoteIds.has(item.noteId));
-                      
-                      console.log('[Sync Test] Queue validation:', {
-                        total: queue.length,
-                        real: realQueueItems.length,
-                        valid: validItems.length,
-                        invalid: invalidItems.length,
-                        invalidNoteIds: invalidItems.map(i => i.noteId),
-                      });
-                      
-                      setToast({ 
-                        message: `Queue: ${realQueueItems.length} real items (${validItems.length} valid, ${invalidItems.length} invalid). Check console.`, 
-                        type: invalidItems.length > 0 ? 'error' : 'info' 
-                      });
-                      setTimeout(() => setToast(null), 4000);
-                    }}
-                    className="px-3 py-1.5 text-xs bg-yellow-600 hover:bg-yellow-700 text-white rounded transition-colors"
-                  >
-                    Validate Queue vs Firebase
-                  </button>
-                  
-                  <button
-                    onClick={async () => {
-                      const { addToSyncQueue, getSyncQueue } = await import('@/lib/utils/localStorage');
-                      // Add a note with an invalid/fake ID that doesn't exist in Firebase
-                      const invalidNoteId = 'invalid-note-id-' + Date.now();
-                      console.log('[Sync Test] Adding invalid note ID to queue:', invalidNoteId);
-                      await addToSyncQueue(invalidNoteId, {
-                        title: 'Invalid Note (Test)',
-                        content: 'This note ID does not exist in Firebase',
-                        contentPlain: 'This note ID does not exist in Firebase',
-                      });
-                      const queue = await getSyncQueue();
-                      setPendingSyncCount(queue.length);
-                      console.log('[Sync Test] Invalid note added. Queue:', queue.length, 'items');
-                      setToast({ 
-                        message: `Invalid note ID added to queue. It will fail to sync (expected). Check console.`, 
-                        type: 'info' 
-                      });
-                      setTimeout(() => setToast(null), 4000);
-                    }}
-                    className="px-3 py-1.5 text-xs bg-red-600 hover:bg-red-700 text-white rounded transition-colors"
-                  >
-                    Add Invalid Note ID
-                  </button>
-                  
-                  <button
-                    onClick={async () => {
-                      if (!notebookId || !user) {
-                        setToast({ message: 'No notebook or user found', type: 'error' });
-                        setTimeout(() => setToast(null), 2000);
-                        return;
-                      }
-                      const { getNotes } = await import('@/lib/firebase/firestore');
-                      const { addToSyncQueue, getSyncQueue } = await import('@/lib/utils/localStorage');
-                      const notes = await getNotes(notebookId, undefined, user.uid);
-                      if (notes.length === 0) {
-                        setToast({ message: 'No notes found to test with', type: 'error' });
-                        setTimeout(() => setToast(null), 2000);
-                        return;
-                      }
-                      // Add multiple notes to queue (up to 5)
-                      const notesToQueue = notes.slice(0, Math.min(5, notes.length));
-                      console.log('[Sync Test] Adding multiple notes to queue:', notesToQueue.length);
-                      // Filter out notes that already have [MULTI-TEST] to avoid duplicates
-                      const uniqueNotes = notesToQueue.filter(note => !note.title.includes('[MULTI-TEST]'));
-                      if (uniqueNotes.length === 0) {
-                        setToast({ message: 'All notes already have [MULTI-TEST]. Try "Clear Queue" first.', type: 'info' });
-                        setTimeout(() => setToast(null), 3000);
-                        return;
-                      }
-                      for (const note of uniqueNotes.slice(0, Math.min(5, uniqueNotes.length))) {
-                        await addToSyncQueue(note.id, {
-                          title: note.title.replace(/ \[MULTI-TEST\]/g, '') + ' [MULTI-TEST]',
-                          content: note.content.replace(/ \[MULTI-TEST\]/g, '') + ' [MULTI-TEST]',
-                          contentPlain: note.contentPlain.replace(/ \[MULTI-TEST\]/g, '') + ' [MULTI-TEST]',
-                        });
-                      }
-                      const queue = await getSyncQueue();
-                      setPendingSyncCount(queue.length);
-                      console.log('[Sync Test] Multiple notes added. Queue:', queue.length, 'items');
-                      setToast({ 
-                        message: `Added ${notesToQueue.length} notes to queue. They will sync one by one.`, 
-                        type: 'info' 
-                      });
-                      setTimeout(() => setToast(null), 3000);
-                    }}
-                    className="px-3 py-1.5 text-xs bg-indigo-600 hover:bg-indigo-700 text-white rounded transition-colors"
-                  >
-                    Add Multiple Notes
-                  </button>
-                </div>
-                
-                <div className="text-xs text-text-secondary space-y-1 pt-2 border-t border-bg-primary">
-                  <p><strong>Test Scenarios:</strong></p>
-                  <ul className="list-disc list-inside space-y-1 ml-2">
-                    <li><strong>Add Test Item:</strong> Adds fake item (won't sync to Firebase, auto-removed after 30s)</li>
-                    <li><strong>Add Real Note:</strong> Adds actual note to queue (WILL sync to Firebase when processed) - Check console for logs</li>
-                    <li><strong>Add Invalid Note ID:</strong> Adds note with fake ID (will fail to sync - tests error handling)</li>
-                    <li><strong>Add Multiple Notes:</strong> Adds up to 5 notes to queue (tests multiple pending items)</li>
-                    <li><strong>View Queue:</strong> Shows queue contents in console</li>
-                    <li><strong>Clear Queue:</strong> Removes all items from queue</li>
-                    <li><strong>Test Firebase:</strong> Verifies connection to Firestore</li>
-                    <li><strong>Validate Queue:</strong> Checks if queued note IDs exist in Firebase</li>
-                  </ul>
-                  <p className="mt-2 text-yellow-400"><strong>💡 Tip:</strong> Go offline in DevTools (Network tab → Offline) then edit a note. The pending count will show in the note editor header!</p>
-                </div>
-              </div>
-            </details>
-          )}
-          
+
           <div className="flex items-center justify-between mt-3 pt-3 border-t border-bg-primary">
-            <details className="text-xs">
-              <summary className="text-text-secondary cursor-pointer hover:text-text-primary">
-                Sync Details
-              </summary>
-              <div className="mt-2 space-y-1 text-text-secondary pl-2 border-l-2 border-bg-primary">
-                <p><strong>When:</strong> 2.5s after typing stops, immediately when switching tabs, or when closing app</p>
-                <p><strong>Queue processing:</strong> Every 30 seconds, or when coming online</p>
-                <p><strong>Storage:</strong> Firebase Firestore (cloud) + IndexedDB (local cache)</p>
-                <p><strong>Offline:</strong> Notes save locally immediately, queue syncs when online</p>
-                <p className="mt-2 pt-2 border-t border-bg-primary">
-                  <strong>Verify sync:</strong> Check browser console (F12) for <code className="text-xs bg-bg-primary px-1 rounded">[Firestore]</code> logs, or check Firebase Console → Firestore Database → <code className="text-xs bg-bg-primary px-1 rounded">notes</code> collection
-                </p>
-                <p className="text-xs text-text-secondary mt-1">
-                  <strong>Test pending:</strong> Go offline (DevTools → Network → Offline), edit a note, then go back online to see pending queue
-                </p>
-              </div>
-            </details>
+            <p className="text-xs mr-3 text-text-secondary">
+              Notes save on this device as you type and sync after a short pause.
+              If both devices change a note, look for a conflict copy in All Notes.
+            </p>
             <div className="flex items-center gap-2">
-              {/* Test Pending Button - Only in development */}
-              {process.env.NODE_ENV === 'development' && (
-          <button
-                  onClick={async () => {
-                    // Add a test item to sync queue to verify pending state
-                    const { addToSyncQueue, getSyncQueue } = await import('@/lib/utils/localStorage');
-                    const testNoteId = 'test-pending-' + Date.now();
-                    await addToSyncQueue(testNoteId, {
-                      title: 'Test Pending Note',
-                      content: 'This is a test to verify pending sync state',
-                    });
-                    console.log('[Test] Added test item to sync queue. Check "More" page to see pending count.');
-                    // Refresh queue count - include test items for testing
-                    const queue = await getSyncQueue();
-                    // Set count including test items so we can see the pending state
-                    setPendingSyncCount(queue.length);
-                    // Use setTimeout to ensure state update happens after any useEffect
-                    setTimeout(async () => {
-                      const updatedQueue = await getSyncQueue();
-                      setPendingSyncCount(updatedQueue.length);
-                    }, 100);
-                    alert(`Test item added to sync queue. Pending count: ${queue.length}\n\nTo remove it, click "Sync Now" or clear it from browser DevTools > Application > IndexedDB > notes-db > syncQueue`);
-            }}
-                  className="px-3 py-1 text-xs bg-orange-600 hover:bg-orange-700 text-white rounded transition-colors"
-                  title="Add test item to sync queue (dev only)"
-                >
-                  Test Pending
-          </button>
-              )}
-          <button
+              <button
                 onClick={async () => {
                   setIsManualSyncing(true);
                   setSyncError(null);
-                  try {
-                    // Force process sync queue
-                    const { getSyncQueue, removeFromSyncQueue } = await import('@/lib/utils/localStorage');
-                    const { updateNote } = await import('@/lib/firebase/firestore');
-                    
-                    const queue = await getSyncQueue();
-                    console.log('[Manual Sync] Processing queue:', queue.length, 'items');
-                    let syncedCount = 0;
-                    
-                    for (const item of queue) {
-                      try {
-                        // Skip test items (they'll fail, but that's ok for testing)
-                        if (item.noteId.startsWith('test-pending-')) {
-                          console.log('[Manual Sync] Skipping test item:', item.noteId);
-                          await removeFromSyncQueue(item.noteId);
-                          continue;
-                        }
-                        
-                        await updateNote(item.noteId, item.data);
-                        await removeFromSyncQueue(item.noteId);
-                        syncedCount++;
-                        // Trigger sync event
-                        if (typeof window !== 'undefined') {
-                          window.dispatchEvent(new Event('note-synced'));
-                        }
-                      } catch (error) {
-                        console.error(`Error syncing item ${item.noteId}:`, error);
-                        setSyncError(`Failed to sync ${queue.length - syncedCount} note(s)`);
-                      }
-                    }
-                    
-                    if (syncedCount > 0) {
-                      const now = Date.now();
-                      localStorage.setItem('lastSyncTime', now.toString());
-                      setLastSyncTime(new Date(now));
-                      console.log('[Manual Sync] ✅ Synced', syncedCount, 'items');
-                    }
-                    
-                    // Also trigger a sync event to update UI
-                    if (typeof window !== 'undefined') {
-                      window.dispatchEvent(new Event('note-synced'));
-                    }
-                    
-                    // Refresh queue count
-                    const updatedQueue = await getSyncQueue();
-                    setPendingSyncCount(updatedQueue.length);
-                    
-                    if (updatedQueue.length === 0 && syncedCount > 0) {
-                      // Show success briefly
-                      setTimeout(() => {
-                        setIsManualSyncing(false);
-                      }, 1000);
-                    } else {
-                      setIsManualSyncing(false);
-                    }
-                  } catch (error) {
-                    console.error('Error during manual sync:', error);
-                    setSyncError('Sync failed. Please try again.');
-                    setIsManualSyncing(false);
-                  }
+                  try { await syncNow(); }
+                  finally { setIsManualSyncing(false); }
                 }}
                 disabled={isManualSyncing || !isOnline}
                 className={`px-3 py-1 text-xs rounded transition-colors ${
@@ -1181,7 +784,7 @@ export default function MorePage() {
            </div>
            <div className="flex items-center justify-between">
              <p className="text-xs text-text-secondary">
-               Download complete backup as JSON file. <span className="text-green-500">✓</span> Your data is automatically synced to the cloud (Firestore) for cross-device access.
+               Export notes as JSON, including pending edits and any recovery snapshot on this device. Offline exports contain only cached notebooks. Images are linked.
              </p>
             <button
               onClick={async () => {
@@ -1190,15 +793,19 @@ export default function MorePage() {
                    const { getNotebooks } = await import('@/lib/firebase/firestore');
                    const { getTabs } = await import('@/lib/firebase/firestore');
                    const { getNotes } = await import('@/lib/firebase/firestore');
-                   
+
                    const notebooks = await getNotebooks(user.uid);
+                   const { getAllBackups, getSyncQueue } = await import('@/lib/utils/localStorage');
+                   const recovery = (await getAllBackups()).find(b => b.data?.migration === 1 && b.data.userId === user.uid);
                    const exportData = {
-                     version: '0.1.0',
+                     version: '0.2.0',
+                     recovery: recovery?.data,
+                     pending: await getSyncQueue(user.uid),
                      exportDate: new Date().toISOString(),
                      userId: user.uid,
                      notebooks: await Promise.all(
                        notebooks.map(async (notebook) => {
-                         const tabs = await getTabs(notebook.id);
+                         const tabs = navigator.onLine ? await getTabs(notebook.id) : [];
                          const notes = await getNotes(notebook.id, undefined, user.uid);
                          return {
                            ...notebook,
@@ -1260,41 +867,31 @@ export default function MorePage() {
             <div className="flex items-center justify-between">
             <div className="flex-1">
               <p className="text-xs text-text-secondary mb-1">
-                Permanently delete all notes and clean up orphaned tabs from Firestore and local storage. <span className="text-red-400 font-semibold">This cannot be undone!</span>
+                Permanently delete this account’s notes and custom tabs from Firestore and this browser. <span className="text-red-400 font-semibold">This cannot be undone!</span>
              </p>
             </div>
               <button
                onClick={async () => {
                  if (!user) return;
-                 
-                 const confirmed = window.confirm(
-                  '⚠️ WARNING: This will permanently delete ALL your notes and clean up orphaned tabs.\n\n' +
-                   'This includes:\n' +
-                   '- All notes in Firestore\n' +
-                  '- All orphaned tabs (tabs with no notes or from deleted notebooks)\n' +
-                   '- All notes in local IndexedDB\n' +
-                   '- All items in sync queue\n\n' +
-                  'Staple tabs (Scratch, Now, etc.) will be preserved.\n\n' +
-                   'This action CANNOT be undone!\n\n' +
-                   'Click OK to proceed, or Cancel to abort.'
-                 );
-                 
+
+                 const { getSyncQueue } = await import('@/lib/utils/localStorage');
+                 if (!navigator.onLine || (await getSyncQueue(user.uid)).length) {
+                   alert('Finish syncing your notes before using cleanup.');
+                   return;
+                 }
+                 const confirmed = window.confirm('Permanently delete your notes in ALL notebooks, including Trash? This cannot be undone.');
                  if (!confirmed) return;
-                 
+
                  try {
                    // Delete from Firestore
-                  const { deleteAllNotesForUser, deleteAllTabsForUser, cleanupOrphanedTabs } = await import('@/lib/firebase/firestore');
+                  const { deleteAllNotesForUser, deleteAllTabsForUser } = await import('@/lib/firebase/firestore');
                    const deletedNotesCount = await deleteAllNotesForUser(user.uid);
                    console.log(`✅ Deleted ${deletedNotesCount} notes from Firestore`);
-                   
+
                    // Delete non-staple tabs (keep staple tabs like Scratch, Now, etc.)
                    const deletedTabsCount = await deleteAllTabsForUser(user.uid, true);
                    console.log(`✅ Deleted ${deletedTabsCount} non-staple tabs from Firestore`);
-                  
-                  // Also clean up any orphaned tabs
-                  const cleanupResult = await cleanupOrphanedTabs(user.uid);
-                  console.log(`✅ Cleaned up ${cleanupResult.deleted} orphaned tabs`);
-                   
+
                    // Recreate staple notes (they were deleted but tabs still exist)
                    console.log('🔄 Recreating staple notes...');
                    const { createNote } = await import('@/lib/firebase/firestore');
@@ -1304,12 +901,12 @@ export default function MorePage() {
                      { name: 'Short-Term', icon: '📅' },
                      { name: 'Long-term', icon: '📆' },
                    ];
-                   
-                   for (const staple of stapleNotes) {
+
+                   for (const book of notebooks) for (const staple of stapleNotes) {
                      try {
                        await createNote({
                          userId: user.uid,
-                         notebookId: notebookId || '',
+                         notebookId: book.id,
                          tabId: 'staple',
                          title: staple.name,
                          content: '',
@@ -1325,39 +922,22 @@ export default function MorePage() {
                        console.error(`Error recreating staple note ${staple.name}:`, error);
                      }
                    }
-                   
+
                    // Clear local storage
                    const { getDB } = await import('@/lib/utils/localStorage');
                    const database = await getDB();
-                   
-                   // Delete all local notes
-                   const localNotes = await database.getAll('notes');
-                   for (const note of localNotes) {
-                     await database.delete('notes', note.id);
+
+                   const tx = database.transaction(['notes', 'syncQueue'], 'readwrite');
+                   for (const note of await tx.objectStore('notes').getAll()) {
+                     if (note.userId === user.uid && !(await tx.objectStore('syncQueue').getKey(note.id))) {
+                       await tx.objectStore('notes').delete(note.id);
+                     }
                    }
-                   console.log(`✅ Cleared ${localNotes.length} notes from local storage`);
-                   
-                   // Clear sync queue
-                   const syncQueue = await database.getAll('syncQueue');
-                   for (const item of syncQueue) {
-                     await database.delete('syncQueue', item.noteId);
-                   }
-                   console.log(`✅ Cleared ${syncQueue.length} items from sync queue`);
-                   
+                   await tx.done;
                    // Clear lastSyncTime
-                   localStorage.removeItem('lastSyncTime');
-                   
-                   alert(
-                     `✅ Cleanup complete!\n\n` +
-                     `- Deleted ${deletedNotesCount} notes from Firestore\n` +
-                     `- Deleted ${deletedTabsCount} non-staple tabs from Firestore\n` +
-                    `- Cleaned up ${cleanupResult.deleted} orphaned tabs\n` +
-                     `- Cleared ${localNotes.length} notes from local storage\n` +
-                     `- Cleared ${syncQueue.length} items from sync queue\n\n` +
-                     `(Staple tabs like Scratch, Now, etc. were kept)\n\n` +
-                     `Please refresh the page.`
-                   );
-                   
+                   localStorage.removeItem('lastSyncTime:' + user?.uid);
+
+                   alert(`Removed ${deletedNotesCount} notes and ${deletedTabsCount} custom tabs.`);
                    // Refresh the page
                    window.location.reload();
                  } catch (error) {
@@ -1415,10 +995,14 @@ export default function MorePage() {
           if (!showDeleteNotebookConfirm || !user) return;
           try {
             const deletedNotebookId = showDeleteNotebookConfirm.notebookId;
-            
-            // Delete the notebook (this will also delete all notes and tabs)
+
+            const { getSyncQueue } = await import('@/lib/utils/localStorage');
+            if (!navigator.onLine || (await getSyncQueue(user.uid)).some(item => item.data.notebookId === deletedNotebookId)) {
+              alert('Connect and finish syncing this notebook before deleting it.');
+              return;
+            }
             await deleteNotebook(deletedNotebookId, user.uid);
-            
+
             // If this was the current notebook, redirect to default notebook
             if (deletedNotebookId === notebookId) {
               const remainingNotebooks = await getNotebooks(user.uid);
@@ -1434,7 +1018,7 @@ export default function MorePage() {
               // Just reload the notebooks list
               await loadNotebooks();
             }
-            
+
             setShowDeleteNotebookConfirm(null);
           } catch (error) {
             console.error('Error deleting notebook:', error);
@@ -1624,39 +1208,9 @@ export default function MorePage() {
             await navigateToTab(tab);
           }}
           onCreateNote={async () => {
-            if (!notebookId || !user) return;
-            try {
-              const uniqueTitle = await generateUniqueNoteTitle('New Note', notebookId, user.uid);
-              const noteSlug = createSlug(uniqueTitle);
-              
-              const newTabId = await createTab({
-                notebookId,
-                name: uniqueTitle,
-                icon: '📄',
-                order: 0,
-                isLocked: false,
-                isStaple: false,
-                createdAt: new Date(),
-              });
-
-              const newNoteId = await createNote({
-                userId: user.uid,
-                notebookId,
-                tabId: newTabId,
-                title: uniqueTitle,
-                content: '',
-                contentPlain: '',
-                images: [],
-                createdAt: new Date(),
-                updatedAt: new Date(),
-                isArchived: false,
-                deletedAt: null,
-              });
-
-              router.push(`/${notebookSlug}/${noteSlug}`);
-            } catch (error) {
-              console.error('Error creating note:', error);
-            }
+            if (!user || !notebookId) return;
+            try { await newNote(notebookSlug, notebookId, user.uid); }
+            catch { setToast({ message: 'Unable to save on this device.', type: 'error' }); }
           }}
         />
       )}
@@ -1697,4 +1251,3 @@ export default function MorePage() {
     </div>
   );
 }
-

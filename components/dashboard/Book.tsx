@@ -1,0 +1,119 @@
+'use client';
+
+import { createContext, useContext, useEffect, useState } from 'react';
+import { collection, onSnapshot, query, where } from 'firebase/firestore';
+import { auth, db } from '@/lib/firebase/config';
+import { getNotebookBySlug, readNote } from '@/lib/firebase/firestore';
+import { cacheRemote, getAllNotesLocally, getNotebookBySlugLocally } from '@/lib/utils/localStorage';
+import { Note } from '@/lib/types';
+
+import ErrorMessage from '@/components/common/ErrorMessage';
+import LoadingSpinner from '@/components/common/LoadingSpinner';
+
+type BookData = { notebookId: string; notes: Note[]; fresh: boolean };
+const BookContext = createContext<BookData>({notebookId: '', notes: [], fresh: false});
+export const useBook = () => useContext(BookContext);
+
+export default function Book({ uid, slug, children }: {
+  uid: string; slug: string; children: React.ReactNode;
+}) {
+  const [book, setBook] = useState<BookData>();
+  const [conflict, setConflict] = useState('');
+  const [error, setError] = useState('');
+  const [attempt, restart] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    let stop: (() => void) | undefined;
+    let epoch = 0;
+    let notebookId = '';
+    let fresh = false;
+    let knownIds: Set<string> | undefined;
+    async function local() {
+      if (!notebookId) return;
+      const notes = (await getAllNotesLocally()).filter(n => n.userId === uid &&
+        n.notebookId === notebookId && !n.deletedAt && (!knownIds || knownIds.has(n.id)));
+      if (alive && (notes.length || !navigator.onLine || fresh)) setBook({notebookId, notes, fresh});
+    }
+    function failed() {
+      if (alive) setError('Unable to refresh this notebook. Check your connection and sign-in.');
+    }
+    async function start() {
+      const ticket = ++epoch;
+      stop?.();
+      const cached = await getNotebookBySlugLocally(uid, slug);
+      if (!alive || ticket !== epoch) return;
+      if (cached) {
+        notebookId = cached.id;
+        await local();
+      }
+      if (!navigator.onLine) {
+        if (!cached) setError('Open this notebook once while connected to cache it here.');
+        return;
+      }
+      const notebook = await getNotebookBySlug(uid, slug);
+      if (!alive || ticket !== epoch) return;
+      if (!notebook) { setError('Notebook unavailable.'); return; }
+      notebookId = notebook.id;
+      localStorage.setItem('last-book:' + uid, notebook.id);
+      const q = query(collection(db, 'notes'), where('userId', '==', uid),
+        where('notebookId', '==', notebook.id), where('deletedAt', '==', null));
+      stop = onSnapshot(q, {includeMetadataChanges: true}, snapshot => {
+        if (!alive || auth.currentUser?.uid !== uid || ticket !== epoch ||
+            snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return;
+        void cacheRemote(snapshot.docs.map(readNote), uid, notebook.id, true).then(notes => {
+          if (!alive || ticket !== epoch) return;
+          knownIds = new Set(notes.map(n => n.id));
+          fresh = true;
+          setBook({ notebookId: notebook.id, notes, fresh });
+          setError('');
+        }).catch(failed);
+      }, failed);
+    }
+    function connect() { void start().catch(failed); }
+    function disconnect() {
+      epoch++;
+      stop?.();
+      fresh = false;
+      void local().catch(failed);
+    }
+    function saved(event: Event) {
+      const { saved, copy } = (event as CustomEvent).detail || {};
+      if (saved?.notebookId !== notebookId || saved.userId !== uid) return;
+      if (copy) {
+        knownIds?.add(copy.id);
+        setConflict(copy.title);
+      }
+      knownIds?.add(saved.id);
+      void local().catch(failed);
+    }
+    function edited(event: Event) {
+      const note = (event as CustomEvent<Note>).detail;
+      if (!note || note.notebookId !== notebookId || note.userId !== uid) return;
+      knownIds?.add(note.id);
+      setBook(prev => prev && { ...prev, notes: [...prev.notes.filter(n => n.id !== note.id), note] });
+    }
+    connect();
+    window.addEventListener('online', connect);
+    window.addEventListener('offline', disconnect);
+    window.addEventListener('note-synced', saved);
+    window.addEventListener('note-queued', edited);
+    return () => {
+      alive = false;
+      stop?.();
+      window.removeEventListener('online', connect);
+      window.removeEventListener('offline', disconnect);
+      window.removeEventListener('note-synced', saved);
+      window.removeEventListener('note-queued', edited);
+    };
+  }, [uid, slug, attempt]);
+  const retry = () => { setError(''); restart(x => x + 1); };
+  if (!book) return error ? <ErrorMessage message={error} onRetry={retry} /> : <LoadingSpinner message="Opening notebook…" />;
+  return <BookContext.Provider value={book}>
+    {conflict && <div className="p-3 text-amber-200 bg-gray-900" role="alert">
+      Edited on two devices. Your edits are in All Notes as “{conflict}”.
+      <button className="ml-3 underline" onClick={() => setConflict('')}>Dismiss</button>
+    </div>}
+    {error && <button onClick={retry} className="p-2 text-amber-400">{error} Retry</button>}
+    {children}
+  </BookContext.Provider>;
+}

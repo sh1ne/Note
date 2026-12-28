@@ -1,248 +1,52 @@
-// Service Worker for Note App PWA
-// Version: 2.0.0 - Production-only, simplified 3-lane architecture
-const CACHE_NAME = 'note-app-v5';
-const RUNTIME_CACHE = 'note-app-runtime-v5';
-
-// Assets to cache immediately (app shell)
-const STATIC_ASSETS = [
-  '/',
-  '/manifest.json',
-  '/favicon.svg',
-];
-
-// Shared offline HTML template
-const OFFLINE_HTML = `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Offline - Note App</title>
-  <style>
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      min-height: 100vh;
-      margin: 0;
-      background: #000;
-      color: #fff;
-      text-align: center;
-      padding: 20px;
+// Install the HTML and its hashed dependencies together. Never cache private
+// Firebase responses or substitute HTML for a React Server Component request.
+const version = new URL(self.location.href).searchParams.get('v') || 'initial';
+const name = 'note-shell-' + version;
+self.addEventListener('install', event => {
+  event.waitUntil((async () => {
+    const cache = await caches.open(name);
+    const page = await fetch('/', { cache: 'reload' });
+    if (!page.ok || !page.headers.get('content-type')?.includes('text/html')) throw Error('No shell');
+    const html = await page.clone().text();
+    const assets = new Set(['/favicon.svg', '/manifest.json']);
+    for (const match of html.matchAll(/(?:src|href)="(\/_next\/static\/[^"]+)"/g)) {
+      assets.add(match[1].replaceAll('&amp;', '&'));
     }
-    .container {
-      max-width: 400px;
+    if (assets.size <= 2) throw Error('Incomplete shell');
+    await cache.addAll([...assets]);
+    await cache.put('/', page);
+    // Do not reload editors during an upgrade.
+    await self.skipWaiting();
+  })());
+});
+self.addEventListener('activate', event => {
+  event.waitUntil((async () => {
+    for (const key of await caches.keys()) {
+      if (key !== name && /^(note-app-|note-shell-)/.test(key)) await caches.delete(key);
     }
-    h1 { font-size: 24px; margin-bottom: 16px; }
-    p { font-size: 14px; line-height: 1.5; color: #aaa; margin-bottom: 24px; }
-  </style>
-</head>
-<body>
-  <div class="container">
-    <h1>⚠️ Offline</h1>
-    <p>App not cached yet. Please go online once to load the app, then it will work offline.</p>
-  </div>
-</body>
-</html>`;
-
-// Install event - cache app shell
-self.addEventListener('install', (event) => {
-  console.log('[Service Worker] Installing...');
-  event.waitUntil(
-    caches.open(CACHE_NAME).then(async (cache) => {
-      console.log('[Service Worker] Caching app shell');
-      await cache.addAll(STATIC_ASSETS);
-      // Verify root HTML is cached (critical for offline navigation)
-      const rootResponse = await cache.match('/');
-      if (!rootResponse) {
-        console.warn('[Service Worker] Root HTML not cached, attempting to fetch...');
-        try {
-          const fetchResponse = await fetch('/');
-          if (fetchResponse.ok) {
-            await cache.put('/', fetchResponse.clone());
-            console.log('[Service Worker] Root HTML cached successfully');
-          }
-        } catch (error) {
-          console.error('[Service Worker] Failed to cache root HTML:', error);
-        }
-      } else {
-        console.log('[Service Worker] Root HTML verified in cache');
-      }
-    })
-  );
-  // Force activation of new service worker
-  self.skipWaiting();
+    await self.clients.claim();
+  })());
 });
-
-// Activate event - clean up old caches
-self.addEventListener('activate', (event) => {
-  console.log('[Service Worker] Activating...');
-  event.waitUntil(
-    caches.keys().then((cacheNames) => {
-      return Promise.all(
-        cacheNames
-          .filter((cacheName) => {
-            // Delete old caches
-            return cacheName !== CACHE_NAME && cacheName !== RUNTIME_CACHE;
-          })
-          .map((cacheName) => {
-            console.log('[Service Worker] Deleting old cache:', cacheName);
-            return caches.delete(cacheName);
-          })
-      ).then(() => {
-        // Take control of all pages immediately (must be inside waitUntil)
-        console.log('[Service Worker] Claiming clients...');
-        return self.clients.claim();
-      });
-    })
-  );
-});
-
-// Fetch event - 3 deterministic lanes
-self.addEventListener('fetch', (event) => {
-  const { request } = event;
+self.addEventListener('fetch', event => {
+  const request = event.request;
   const url = new URL(request.url);
-
-  // Skip non-GET requests
-  if (request.method !== 'GET') {
-    return;
-  }
-
-  // Skip cross-origin requests (Firebase, external APIs)
-  if (url.origin !== self.location.origin) {
-    return;
-  }
-
-  const isNavigationRequest = request.mode === 'navigate';
-  const isBaseRoute = url.pathname.startsWith('/base/') || url.pathname.startsWith('/notebook');
-  const isStaticAsset = url.pathname.startsWith('/_next/static/');
-
-  event.respondWith(
-    caches.match(request).then((cachedResponse) => {
-      // ============================================
-      // LANE A: /_next/static/* (Static Assets)
-      // ============================================
-      if (isStaticAsset) {
-        // CacheFirst strategy
-        if (cachedResponse) {
-          return cachedResponse;
-        }
-        // Not in cache, try network and cache for next time
-        return fetch(request)
-          .then((response) => {
-            if (response.status === 200) {
-              const responseToCache = response.clone();
-              caches.open(RUNTIME_CACHE).then((cache) => {
-                cache.put(request, responseToCache);
-              });
-            }
-            return response;
-          })
-          .catch(() => {
-            // Network failed and not in cache - return 503 text
-            return new Response('missing static asset', {
-              status: 503,
-              statusText: 'Service Unavailable',
-              headers: new Headers({ 'Content-Type': 'text/plain' }),
-            });
-          });
+  if (request.method !== 'GET' || url.origin !== location.origin) return;
+  if (request.mode === 'navigate' && !['/login', '/signup'].includes(url.pathname)) {
+    event.respondWith((async () => {
+      try {
+        return await fetch(request);
+      } catch {
+        return (await (await caches.open(name)).match('/', {ignoreVary: true})) || Response.error();
       }
-
-      // ============================================
-      // LANE B: Navigation requests for /base/*
-      // ============================================
-      if (isNavigationRequest && isBaseRoute) {
-        // ALWAYS return the cached app shell "/" for /base/* routes
-        // This allows Next.js client-side routing to handle the route
-        return caches.match('/').then((rootResponse) => {
-          if (rootResponse) {
-            console.log('[Service Worker] ✅ Returning app shell for /base/* route:', url.pathname);
-            return rootResponse;
-          }
-          // Root not cached - return minimal offline HTML (NOT the generic "page isn't cached")
-          console.warn('[Service Worker] ❌ Root HTML not cached, returning minimal offline page');
-          return new Response(OFFLINE_HTML, {
-            status: 503,
-            statusText: 'Service Unavailable',
-            headers: new Headers({ 'Content-Type': 'text/html' }),
-          });
-        });
-      }
-
-      // ============================================
-      // LANE C: Everything else
-      // ============================================
-      if (isNavigationRequest) {
-        // Other navigation requests: NetworkFirst, cache on 200, offline fallback
-        return fetch(request)
-          .then((response) => {
-            if (response.status === 200) {
-              const responseToCache = response.clone();
-              caches.open(RUNTIME_CACHE).then((cache) => {
-                cache.put(request, responseToCache);
-              });
-            }
-            return response;
-          })
-          .catch(() => {
-            // Network failed, try cache
-            if (cachedResponse) {
-              return cachedResponse;
-            }
-            // No cache, return offline HTML
-            return new Response(OFFLINE_HTML, {
-              status: 503,
-              statusText: 'Service Unavailable',
-              headers: new Headers({ 'Content-Type': 'text/html' }),
-            });
-          });
-      }
-
-      // Non-navigation requests: NetworkFirst with cache fallback
-      return fetch(request)
-        .then((response) => {
-          // Cache successful responses
-          if (response.status === 200) {
-            const responseToCache = response.clone();
-            caches.open(RUNTIME_CACHE).then((cache) => {
-              cache.put(request, responseToCache);
-            });
-          }
-          return response;
-        })
-        .catch(() => {
-          // Network failed, try cache
-          if (cachedResponse) {
-            return cachedResponse;
-          }
-          // If no cache, return error
-          return new Response('Offline', {
-            status: 503,
-            statusText: 'Service Unavailable',
-            headers: new Headers({ 'Content-Type': 'text/plain' }),
-          });
-        });
-    })
-  );
-});
-
-// Message handler for cache management
-self.addEventListener('message', (event) => {
-  if (event.data && event.data.type === 'SKIP_WAITING') {
-    console.log('[Service Worker] Received SKIP_WAITING message');
-    self.skipWaiting();
-  }
-  if (event.data && event.data.type === 'CLEAR_CACHE') {
-    console.log('[Service Worker] Received CLEAR_CACHE message');
-    caches.delete(CACHE_NAME);
-    caches.delete(RUNTIME_CACHE);
-  }
-  if (event.data && event.data.type === 'CLAIM_CLIENTS') {
-    console.log('[Service Worker] Received CLAIM_CLIENTS message');
-    self.clients.claim().then(() => {
-      console.log('[Service Worker] Successfully claimed clients');
-    }).catch((error) => {
-      console.error('[Service Worker] Failed to claim clients:', error);
-    });
+    })());
+  } else if (url.pathname.startsWith('/_next/static/') || ['/manifest.json', '/favicon.svg'].includes(url.pathname)) {
+    event.respondWith((async () => {
+      const cache = await caches.open(name);
+      const hit = await cache.match(request, {ignoreVary: true});
+      if (hit) return hit;
+      const response = await fetch(request);
+      if (response.ok) await cache.put(request, response.clone()).catch(() => {});
+      return response;
+    })());
   }
 });

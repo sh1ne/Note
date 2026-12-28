@@ -188,3 +188,5 @@ body:not([data-font-size]) {
   animation: slide-in 0.3s ease-out;
 }
 
+
+::highlight(note-match) { color: black; background-color: #fbbf24; }

@@ -46,8 +46,8 @@ export default function BottomNav({
         className="fixed left-0 right-0 bg-bg-primary border-t border-bg-secondary z-50 overflow-hidden" 
         style={{ 
           borderRadius: 0, 
-          bottom: '-4px', 
-          height: '56px',
+          bottom: '0',
+          height: 'calc(56px + env(safe-area-inset-bottom, 0px))',
           fontSize: '16px' // Isolate from data-font-size changes
         }}
       >
@@ -55,7 +55,7 @@ export default function BottomNav({
           className="flex items-center justify-around" 
           style={{ 
             paddingBottom: 'env(safe-area-inset-bottom, 0px)', 
-            height: '56px',
+            height: 'calc(56px + env(safe-area-inset-bottom, 0px))',
             paddingLeft: '4px',
             paddingRight: '4px',
             fontSize: '16px' // Isolate from data-font-size changes
@@ -83,9 +83,6 @@ export default function BottomNav({
                 onClick={(e) => {
                   e.preventDefault();
                   e.stopPropagation();
-                  const isOffline = typeof window !== 'undefined' && !navigator.onLine;
-                  console.log('[BottomNav] Tab clicked:', tab.name, 'id:', tab.id, 'offline:', isOffline, 'timestamp:', new Date().toISOString());
-                  console.trace('[BottomNav] Click stack trace');
                   onTabClick(tab.id);
                 }}
                 type="button"
@@ -100,7 +97,7 @@ export default function BottomNav({
               >
                 <span style={{ fontSize: '18px', lineHeight: '1.2' }}>{tab.icon}</span>
               <span 
-                className={`text-center ${isStapleTab ? 'truncate w-full' : ''}`}
+                className="text-center truncate w-full"
                 style={{ 
                   fontSize: '10px', // Fixed pixel size, not rem-based - original size
                   minHeight: '12px', 
@@ -111,7 +108,7 @@ export default function BottomNav({
                   paddingRight: '2px',
                   marginTop: '2px',
                   lineHeight: '1.1',
-                  ...(isRegularTab ? { overflow: 'visible', whiteSpace: 'normal', wordBreak: 'break-word' } : {})
+                  overflow: 'hidden'
                 }}
               >
                 {tab.name === 'Long-term' ? 'Long' : tab.name === 'Short-Term' ? 'Short' : tab.name}

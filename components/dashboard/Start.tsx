@@ -2,7 +2,7 @@
 
 import { useAuth } from '@/contexts/AuthContext';
 import { useEffect, useState, useCallback } from 'react';
-import { useRouter } from 'next/navigation';
+import { navigate as router } from '@/lib/navigation';
 import { getNotebooks, createNotebook, createTab, createNote } from '@/lib/firebase/firestore';
 import { getUserPreferences, updateUserPreferences } from '@/lib/firebase/firestore';
 import LoadingSpinner from '@/components/common/LoadingSpinner';
@@ -18,7 +18,7 @@ const STAPLE_NOTES = [
 
 export default function NotebookPage() {
   const { user, loading: authLoading } = useAuth();
-  const router = useRouter();
+
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -27,7 +27,7 @@ export default function NotebookPage() {
         initializeUser();
       } else {
         traceLoginNav('NotebookPage_no_user');
-        router.push('/login');
+        router.replace('/login');
       }
     }
   }, [user, authLoading, router]);
@@ -37,31 +37,36 @@ export default function NotebookPage() {
 
     try {
       setError(null);
-      
-      // Add a small delay to ensure Firestore is ready
-      await new Promise(resolve => setTimeout(resolve, 500));
-      
+
+      if (!navigator.onLine) {
+        const cached = await getNotebooks(user.uid);
+        const book = cached.find(n => n.id === localStorage.getItem('last-book:' + user.uid)) || cached[0];
+        if (!book) throw Error('Open a notebook online first to make it available offline.');
+        router.replace('/' + book.slug + '/scratch');
+        return;
+      }
+
       // Get user preferences to find current notebook
       const prefs = await getUserPreferences(user.uid);
-      
+
       if (prefs?.currentNotebookId) {
         // Get notebook to get its slug
         const notebooks = await getNotebooks(user.uid);
         const currentNotebook = notebooks.find(nb => nb.id === prefs.currentNotebookId);
         if (currentNotebook) {
-          router.push(`/${currentNotebook.slug}`);
+          router.replace(`/${currentNotebook.slug}`);
           return;
         }
       }
 
       // Check if user has any notebooks
       const notebooks = await getNotebooks(user.uid);
-      
+
       if (notebooks.length > 0) {
         // Use first notebook
         const notebook = notebooks[0];
         await updateUserPreferences(user.uid, { currentNotebookId: notebook.id });
-        router.push(`/${notebook.slug}`);
+        router.replace(`/${notebook.slug}`);
         return;
       }
 
@@ -70,7 +75,7 @@ export default function NotebookPage() {
     } catch (err: any) {
       const errorMessage = err instanceof Error ? err.message : 'Failed to initialize';
       console.error('Error initializing user:', err);
-      
+
       // Check if it's an offline error
       if (err?.code === 'unavailable' || err?.message?.includes('offline')) {
         setError('Connection issue. Please check your internet and try again.');
@@ -150,10 +155,10 @@ export default function NotebookPage() {
       const notebooks = await getNotebooks(user.uid);
       const newNotebook = notebooks.find(nb => nb.id === notebookId);
       if (newNotebook) {
-        router.push(`/${newNotebook.slug}`);
+        router.replace(`/${newNotebook.slug}`);
       } else {
         // Fallback to ID if slug not found (shouldn't happen)
-        router.push(`/notebook/${notebookId}`);
+        router.replace(`/notebook/${notebookId}`);
       }
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : 'Failed to create notebook';
@@ -177,4 +182,3 @@ export default function NotebookPage() {
 
   return <LoadingSpinner message="Setting up your notebook..." />;
 }
-

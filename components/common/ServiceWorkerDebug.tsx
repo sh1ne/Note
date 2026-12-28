@@ -31,14 +31,14 @@ export default function ServiceWorkerDebug() {
       try {
         if ('caches' in window) {
           const names = await caches.keys();
-          cacheNames = names.filter(name => name.includes('note-app'));
+          cacheNames = names.filter(name => name.startsWith('note-shell-'));
         }
       } catch (e) {
         // Ignore
       }
 
       setSwInfo({
-        version: '2.0.0',
+        version: process.env.NEXT_PUBLIC_SHELL_VERSION || 'dev',
         cacheNames,
         hasController,
         isOnline,

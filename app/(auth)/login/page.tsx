@@ -20,7 +20,10 @@ export default function LoginPage() {
 
     try {
       await signIn(email, password);
-        router.push('/notebook');
+      const next = new URLSearchParams(location.search).get('returnTo');
+      const destination = next && /^\/[a-z0-9-]+\/[a-z0-9-]+(\?id=[a-zA-Z0-9_-]+)?$/.test(next)
+        ? next : '/notebook';
+      router.replace(destination);
     } catch (err: any) {
       setError(err.message || 'Failed to sign in');
     } finally {

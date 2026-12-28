@@ -17,7 +17,7 @@ interface NotesDB extends DBSchema {
   };
   syncQueue: {
     key: string;
-    value: { noteId: string; data: Partial<Note>; timestamp: number };
+    value: Pending;
   };
   backups: {
     key: number; // keyPath is 'timestamp', which is a number
@@ -136,61 +136,137 @@ export const getDB = async (): Promise<IDBPDatabase<NotesDB>> => {
   return db;
 };
 
-export const saveNoteLocally = async (note: Note) => {
-  const database = await getDB();
-  await database.put('notes', {
-    ...note,
-    updatedAt: new Date(),
-  });
-};
+// A local edit and the work needed to upload it must commit together. Keep the
+// original base across keystrokes so a remote edit can be detected on reconnect.
+export type Base = Pick<Note, 'content' | 'title'>;
+export interface Pending {
+  noteId: string;
+  data: Partial<Note>;
+  timestamp: number;
+  changeId?: string;
+  base?: Base;
+  create?: boolean;
+}
+export const body = (note: Note): Base => ({ content: note.content, title: note.title });
+export const matches = (a: Base | undefined, b: Base) =>
+  !!a && a.content === b.content && a.title === b.title;
 
-export const getNoteLocally = async (noteId: string): Promise<Note | undefined> => {
-  const database = await getDB();
-  return await database.get('notes', noteId);
-};
+function pending(note: Note, base?: Base, create = false): Pending {
+  return { noteId: note.id, data: note, timestamp: Date.now(), changeId: crypto.randomUUID(), base, create };
+}
+export async function writeDraft(note: Note, before?: Note) {
+  const tx = (await getDB()).transaction(['notes', 'syncQueue'], 'readwrite');
+  const queue = tx.objectStore('syncQueue');
+  const previous = await queue.get(note.id);
+  const entry = pending(note, previous ? previous.base : before && body(before),
+    previous ? previous.create ?? note.id.startsWith('temp-') : !before);
+  await Promise.all([tx.objectStore('notes').put(note), queue.put(entry), tx.done]);
+  window.dispatchEvent(new CustomEvent('note-queued', {detail: note}));
+}
 
-export const getAllNotesLocally = async (): Promise<Note[]> => {
-  try {
-    const database = await getDB();
-    return await database.getAll('notes');
-  } catch (error: any) {
-    // If IndexedDB is unavailable (e.g., VersionError), return empty array
-    // This allows navigation to continue working even if IndexedDB fails
-    console.warn('[IndexedDB] Failed to get all notes locally, returning empty array:', error?.message);
-    return [];
+// Preserve the previous app's device-only drafts before the first remote read.
+export async function preservePreviousVersion(userId: string) {
+  const db = await getDB();
+  const tx = db.transaction(['notes', 'syncQueue', 'backups'], 'readwrite');
+  const backups = tx.objectStore('backups');
+  const previous = (await backups.getAll()).some(b => b.data?.migration === 1 && b.data.userId === userId);
+  if (!previous) {
+    const notes = (await tx.objectStore('notes').getAll()).filter(n => n.userId === userId);
+    const owned = new Set(notes.map(n => n.id));
+    const edits = (await tx.objectStore('syncQueue').getAll()).filter(item =>
+      item.data.userId === userId || (!item.data.userId && owned.has(item.noteId)));
+    await backups.add({ timestamp: Date.now(), data: { migration: 1, userId, notes, edits } });
   }
-};
+  await tx.done;
+}
+export async function getAllNotesLocally() {
+  return (await getDB()).getAll('notes');
+}
+export async function isPending(id: string) {
+  return !!(await (await getDB()).getKey('syncQueue', id));
+}
 
-export const deleteNoteLocally = async (noteId: string) => {
-  const database = await getDB();
-  await database.delete('notes', noteId);
-};
-
-export const addToSyncQueue = async (noteId: string, data: Partial<Note>) => {
-  const database = await getDB();
-  await database.put('syncQueue', {
-    noteId,
-    data,
-    timestamp: Date.now(),
-  });
-};
-
-export const getSyncQueue = async () => {
-  try {
-    const database = await getDB();
-    return await database.getAll('syncQueue');
-  } catch (error: any) {
-    // If IndexedDB is unavailable (e.g., VersionError), return empty array
-    // This allows sync queue processing to continue without breaking
-    console.warn('[IndexedDB] Failed to get sync queue, returning empty array:', error?.message);
-    return [];
+// Old versions stored only a patch. Recover its owner from the local note.
+// Never attribute an orphaned legacy patch to whoever happens to sign in.
+export async function getSyncQueue(userId: string) {
+  const tx = (await getDB()).transaction(['notes', 'syncQueue'], 'readwrite');
+  const store = tx.objectStore('syncQueue');
+  const items: (Pending & { data: Note })[] = [];
+  for (const entry of await store.getAll()) {
+    if (!entry.changeId) {
+      const saved = await tx.objectStore('notes').get(entry.noteId);
+      if (!saved || saved.userId !== userId || (entry.data.userId && entry.data.userId !== userId)) continue;
+      const draft = { ...saved, ...entry.data, id: saved.id, userId, notebookId: saved.notebookId };
+      Object.assign(entry, pending(draft, undefined, saved.id.startsWith('temp-')));
+      await tx.objectStore('notes').put(draft);
+      await store.put(entry);
+    }
+    if (entry.data.userId === userId) items.push({ ...entry, data: entry.data as Note });
   }
-};
+  await tx.done;
+  return items;
+}
 
-export const removeFromSyncQueue = async (noteId: string) => {
-  const database = await getDB();
-  await database.delete('syncQueue', noteId);
-};
+export async function acknowledge(item: Pending, saved: Note, conflict: boolean) {
+  const tx = (await getDB()).transaction(['notes', 'syncQueue'], 'readwrite');
+  const notes = tx.objectStore('notes');
+  const queue = tx.objectStore('syncQueue');
+  const current = await queue.get(item.noteId);
+  if (!current || current.data.userId !== saved.userId) return;
+  if (current.changeId !== item.changeId) {
+    // A newer edit arrived during upload. Advance its base, never delete it.
+    if (!conflict && (matches(current.base, item.base ?? body(saved)) || (current.create && item.create))) {
+      await queue.put({ ...current, base: body(saved), create: false });
+    }
+    await tx.done;
+    return;
+  }
+  let copy: Note | undefined;
+  if (conflict) {
+    const token = crypto.randomUUID();
+    copy = { ...item.data as Note, id: token, tabId: 'tab-' + token,
+      title: item.data.title + ' (conflict copy ' + token.slice(0, 8) + ')',
+      createdAt: new Date(), updatedAt: new Date(), deletedAt: null };
+    await notes.put(copy);
+    await queue.put(pending(copy, undefined, true));
+  }
+  await notes.put(saved);
+  await queue.delete(item.noteId);
+  await tx.done;
+  if (copy) window.dispatchEvent(new CustomEvent('note-queued', {detail: copy}));
+  return { copy };
+}
+
+// A network read must never overwrite an unsent local draft. A notebook read
+// may also include brand new notes which do not have cloud documents yet.
+export async function cacheRemote(remote: Note[], userId: string, notebookId: string, wholeBook: boolean) {
+  const tx = (await getDB()).transaction(['notes', 'syncQueue'], 'readwrite');
+  const notes = tx.objectStore('notes');
+  const queue = tx.objectStore('syncQueue');
+  const pendingIds = new Set(await queue.getAllKeys());
+  const result = new Map<string, Note>();
+  for (const note of remote) {
+    if (note.userId !== userId || note.notebookId !== notebookId || pendingIds.has(note.id)) continue;
+    const old = await notes.get(note.id);
+    if (old && (old.revision || 0) > (note.revision || 0)) result.set(note.id, old);
+    else {
+      await notes.put(note);
+      result.set(note.id, note);
+    }
+  }
+  if (wholeBook) {
+    for (const local of await notes.getAll()) {
+      if (local.userId !== userId || local.notebookId !== notebookId) continue;
+      if (pendingIds.has(local.id)) result.set(local.id, local);
+      else if (!result.has(local.id) && !local.deletedAt) {
+        // No longer in the server's active set. Hide, but preserve the local bytes.
+        await notes.put({...local, deletedAt: new Date()});
+      }
+    }
+  }
+  await tx.done;
+  return [...result.values()].filter(n => !n.deletedAt);
+}
 
 // Backup functions
 export const saveBackup = async (data: any) => {
@@ -201,7 +277,7 @@ export const saveBackup = async (data: any) => {
   // Keep only last 10 backups (delete older ones)
   const allBackups = await database.getAll('backups');
   if (allBackups.length > 10) {
-    const sorted = allBackups.sort((a, b) => b.timestamp - a.timestamp);
+    const sorted = allBackups.filter(b => !b.data?.migration).sort((a, b) => b.timestamp - a.timestamp);
     const toDelete = sorted.slice(10);
     for (const backup of toDelete) {
       // timestamp is the keyPath, so we need to pass it as the key

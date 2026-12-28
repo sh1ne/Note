@@ -42,13 +42,13 @@ if (typeof window !== 'undefined') {
     (auth as any)._persistenceSet = true;
   }
   
-  // Ensure Firestore network is enabled (only once)
-  if (!(db as any)._networkEnabled) {
-    enableNetwork(db).catch((error) => {
-      console.warn('Firestore network enable warning:', error);
-    });
-    (db as any)._networkEnabled = true;
-  }
+  const refreshNetwork = () => {
+    const change = navigator.onLine ? enableNetwork : disableNetwork;
+    void change(db).catch(() => console.warn('Network state could not be refreshed.'));
+  };
+  window.addEventListener('online', refreshNetwork);
+  window.addEventListener('offline', refreshNetwork);
+  if (!navigator.onLine) refreshNetwork();
 }
 
 export { app, auth, db, storage };
