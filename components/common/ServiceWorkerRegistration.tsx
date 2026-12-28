@@ -21,7 +21,7 @@ export default function ServiceWorkerRegistration() {
             
             // Helper to activate a worker
             const activateWorker = (worker: ServiceWorker) => {
-              if (worker.state === 'installed' || worker.state === 'waiting') {
+              if (worker.state === 'installed') {
                 console.log(`[Service Worker] Activating ${worker.state} worker...`);
                 worker.postMessage({ type: 'SKIP_WAITING' });
               }
@@ -41,7 +41,7 @@ export default function ServiceWorkerRegistration() {
               // Listen for state changes
               installingWorker.addEventListener('statechange', () => {
                 console.log(`[Service Worker] Installing worker state changed to: ${installingWorker.state}`);
-                if (installingWorker.state === 'installed' || installingWorker.state === 'waiting') {
+                if (installingWorker.state === 'installed') {
                   if (!navigator.serviceWorker.controller) {
                     console.log('[Service Worker] Installing worker ready, activating...');
                     activateWorker(installingWorker);
@@ -50,7 +50,7 @@ export default function ServiceWorkerRegistration() {
               });
               
               // Also check current state (might already be installed)
-              if (installingWorker.state === 'installed' || installingWorker.state === 'waiting') {
+              if (installingWorker.state === 'installed') {
                 activateWorker(installingWorker);
               }
             }

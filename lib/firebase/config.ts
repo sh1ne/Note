@@ -1,3 +1,5 @@
+import { connectAuthEmulator } from 'firebase/auth';
+import { connectFirestoreEmulator } from 'firebase/firestore';
 import { initializeApp, getApps, FirebaseApp } from 'firebase/app';
 import { getAuth, Auth, setPersistence, browserLocalPersistence } from 'firebase/auth';
 import { getFirestore, Firestore, enableNetwork, disableNetwork } from 'firebase/firestore';
@@ -25,6 +27,10 @@ if (typeof window !== 'undefined') {
   }
   
   auth = getAuth(app);
+  if (firebaseConfig.projectId === 'demo-note' && window.location.hostname === '127.0.0.1') {
+    connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+    connectFirestoreEmulator(getFirestore(app), '127.0.0.1', 8080);
+  }
   db = getFirestore(app);
   storage = getStorage(app);
   
