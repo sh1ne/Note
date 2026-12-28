@@ -1,8 +1,9 @@
 'use client';
 
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Theme } from '@/lib/types';
 import { useAuth } from './AuthContext';
+import { auth } from '@/lib/firebase/config';
 import { getUserPreferences, updateUserPreferences } from '@/lib/firebase/firestore';
 
 interface ThemeContextType {
@@ -16,83 +17,46 @@ const ThemeContext = createContext<ThemeContextType>({
 });
 
 export const useTheme = () => useContext(ThemeContext);
+const valid = (value: unknown): value is Theme =>
+  typeof value === 'string' && ['dark', 'light', 'purple', 'blue'].includes(value);
 
-export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({
-  children,
-}) => {
-  const { user } = useAuth();
-  // Initialize with 'dark' to prevent hydration mismatch
+export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const uid = useAuth().user?.uid;
+  const key = uid ? 'theme:' + uid : 'theme';
   const [theme, setThemeState] = useState<Theme>('dark');
-  const [mounted, setMounted] = useState(false);
-  const [preferencesLoaded, setPreferencesLoaded] = useState(false);
+  const generation = useRef(0);
 
-  // Load theme from Firestore (or localStorage as fallback)
   useEffect(() => {
-    setMounted(true);
-    const loadTheme = async () => {
-      if (typeof window === 'undefined') return;
-      
-      // Try Firestore first if user is logged in
-      if (user) {
-        try {
-          const prefs = await getUserPreferences(user.uid);
-          if (prefs?.theme && ['dark', 'light', 'purple', 'blue'].includes(prefs.theme)) {
-            setThemeState(prefs.theme);
-            document.documentElement.setAttribute('data-theme', prefs.theme);
-            setPreferencesLoaded(true);
-            return;
-          }
-        } catch (error) {
-          console.error('Error loading theme from Firestore:', error);
-        }
+    const ticket = ++generation.current;
+    const saved = localStorage.getItem(key) || localStorage.getItem('theme');
+    setThemeState(valid(saved) ? saved : 'dark');
+    if (!uid || !navigator.onLine || auth.currentUser?.uid !== uid) return;
+    const current = () => ticket === generation.current && auth.currentUser?.uid === uid;
+    void getUserPreferences(uid).then(prefs => {
+      if (current() && valid(prefs?.theme)) {
+        setThemeState(prefs.theme);
+        localStorage.setItem(key, prefs.theme);
       }
-      
-      // Fallback to localStorage
-      const savedTheme = localStorage.getItem('theme') as Theme;
-      if (savedTheme && ['dark', 'light', 'purple', 'blue'].includes(savedTheme)) {
-        setThemeState(savedTheme);
-        document.documentElement.setAttribute('data-theme', savedTheme);
-      } else {
-        document.documentElement.setAttribute('data-theme', 'dark');
-      }
-      setPreferencesLoaded(true);
-    };
+    }).catch(error => {
+      if (current() && navigator.onLine) console.error('Error loading theme from Firestore:', error);
+    });
+    return () => { generation.current++; };
+  }, [uid, key]);
 
-    loadTheme();
-  }, [user]);
-
-  const setTheme = async (newTheme: Theme) => {
-    setThemeState(newTheme);
-    if (typeof window !== 'undefined') {
-      document.documentElement.setAttribute('data-theme', newTheme);
-      
-      // Save to Firestore if user is logged in
-      if (user) {
-        try {
-          await updateUserPreferences(user.uid, { theme: newTheme });
-        } catch (error) {
-          console.error('Error saving theme to Firestore:', error);
-          // Fallback to localStorage
-          localStorage.setItem('theme', newTheme);
-        }
-      } else {
-        // Fallback to localStorage if not logged in
-        localStorage.setItem('theme', newTheme);
-      }
+  const setTheme = (next: Theme) => {
+    generation.current++;
+    setThemeState(next);
+    localStorage.setItem(key, next);
+    if (uid && auth.currentUser?.uid === uid) {
+      void updateUserPreferences(uid, { theme: next }).catch(error => {
+        if (auth.currentUser?.uid === uid) console.error('Error saving theme to Firestore:', error);
+      });
     }
   };
 
-  // Update theme attribute when theme changes (after mount)
   useEffect(() => {
-    if (mounted && typeof window !== 'undefined') {
-      document.documentElement.setAttribute('data-theme', theme);
-    }
-  }, [theme, mounted]);
+    document.documentElement.setAttribute('data-theme', theme);
+  }, [theme]);
 
-  return (
-    <ThemeContext.Provider value={{ theme, setTheme }}>
-      {children}
-    </ThemeContext.Provider>
-  );
+  return <ThemeContext.Provider value={{ theme, setTheme }}>{children}</ThemeContext.Provider>;
 };
-

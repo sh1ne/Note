@@ -69,6 +69,9 @@ async function drain(uid: string) {
       window.dispatchEvent(new CustomEvent('note-synced', { detail: { noteId: saved.id, saved, copy: ack.copy } }));
       if (ack.copy) window.dispatchEvent(new CustomEvent('note-conflict', {detail: ack.copy}));
     } catch (error) {
+      // A session change cancels this drain. Leave the original user's item
+      // queued without notifying the new account about its contents or status.
+      if (auth.currentUser?.uid !== uid) break;
       window.dispatchEvent(new CustomEvent('note-sync-error', { detail: {noteId: item.noteId, error} }));
     }
   }

@@ -207,7 +207,15 @@ def run(pw, profile):
         replace(b, 'Second account')
         synced(b)
         expect(a.locator('.tiptap')).not_to_have_text('Second account')
-        print('PASS separate account on a shared device')
+        tab(b, 'More')
+        b.get_by_text('Sign Out', exact=True).click()
+        expect(b.locator('#email')).to_be_visible()
+        sign_in(b)
+        tab(b, 'Now')
+        expect(b.locator('.tiptap')).to_have_text('Belongs only to the first account')
+        expect(a.locator('.tiptap')).to_have_text('Belongs only to the first account')
+        synced(b)
+        print('PASS separate account on a shared device and recovery after switching back')
         assert not errors, errors
     except Exception:
         for page in [a, b]:
