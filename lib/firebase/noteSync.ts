@@ -82,6 +82,7 @@ export function syncNow(): Promise<void> {
   active = (async () => {
     while (requested) {
       requested = false;
+      await auth.authStateReady();
       const uid = auth.currentUser?.uid;
       if (!uid || !navigator.onLine) return;
       if (navigator.locks) await navigator.locks.request('note-sync', () => drain(uid));

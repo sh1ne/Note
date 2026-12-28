@@ -41,3 +41,7 @@ next-env.d.ts
 # History files (from editor)
 .history/
 
+# Local Firebase emulator output
+.firebase/
+*-debug.log
+__pycache__/

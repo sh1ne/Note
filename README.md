@@ -1,216 +1,45 @@
-# Note App
+# Note
 
-A modern, feature-rich note-taking Progressive Web App (PWA) designed for iPhone, similar to Evernote. Save it to your home screen and use it like a native app - completely free, no app store required!
+A personal notebook for iPhone and desktop. Open the same account on both devices. The regular tabs are Scratch, Now, Short-Term, Long-term, All Notes and More. Use **+** to create a note. All Notes lists custom notes and searches the current notebook, including the four fixed notes.
 
-## ✨ Features
+## Saving and recovery
 
-### 📝 Rich Text Editing
-- **Full formatting**: Bold, italic, underline, strikethrough
-- **Text alignment**: Left, center, right, justify
-- **Lists**: Bullet points, numbered lists, nested lists, checkboxes
-- **Content**: Images, links, tables, code blocks, blockquotes
-- **Colors**: Text color and highlight color
-- **Mobile-optimized toolbar** for easy editing on iPhone
-- **Long press**: Long press on mobile to show editing toolbar
-- **Search in note**: Find and highlight text within notes
+- **Saving** means the edit is being written to this browser's IndexedDB database.
+- **On device** or **Sync pending** means the local copy is available. Keep the browser's site data intact.
+- **Synced** means the app has a confirmed cloud version. **Retrying** means the service has not confirmed a write. Reconnect and choose **More → Sync Now** to retry.
+- **Not saved** means local storage failed. Keep the tab open, copy the text to a safe location and retry after resolving the storage issue.
+- When two devices edit the same note independently, the app keeps the remote version in the original and creates a separate conflict copy under **All Notes**. Compare both before removing either one.
+- Use **More → Download Backup** for JSON. This includes the current account's pending edits and any recovery snapshot made when moving from the previous version. Offline exports cover cached notebooks. Images are links. Protect the downloaded file as private data.
 
-### 📱 Custom Tab System
-- **6 Default Tabs**: Scratch, Now, Short-Term, Long-term, All Notes, More
-- **Dynamic tabs**: Create new notes that appear in new tabs
-- **Renamable tabs**: Customize tab names to fit your workflow
-- **Lock/Unlock**: Lock tabs to prevent accidental changes
-- **Reorder**: Drag and drop tabs when unlocked
+For offline access, first sign in and open the notebook online in the browser or installed web app you intend to use. Allow the initial service worker installation and notebook download to finish. Offline text editing, note creation and renaming work from that cache. New image uploads, first sign-in, deletion and notebook administration require connectivity. Reopen the app online to finish syncing after closing it. Browser storage can be cleared or evicted. Keep backups.
 
-### 📚 Notebook System
-- **Multiple notebooks**: Create separate workspaces (Work, Personal, etc.)
-- **Isolated data**: Each notebook has its own notes and tabs
-- **Easy switching**: Switch between notebooks from the More tab
-- **Custom naming**: Name notebooks whatever you want
+## Development
 
-### 🎨 Themes
-- **4 Beautiful themes**: Dark, Light, Purple, Blue
-- **Switch anytime**: Change themes from the More tab
-- **Persistent**: Your theme preference is saved
+Use Node 22 or 24 and npm. Run `npm ci`, then `npm run dev` for the editor. Service worker registration is production-only. Use `npm run check`, `npm run build` and `npm start` to check the production app. See [the emulator test](tests/README.md) for a local setup that never needs real notes.
 
-### ☁️ Cloud Sync
-- **Automatic sync**: Notes sync to Firebase cloud automatically
-- **Offline support**: Works offline, syncs when online
-- **Real-time**: Changes sync across devices instantly
-- **Secure**: Your data is encrypted and private
+For a real project, use the existing Firebase web app's configuration in local environment variables or Vercel project settings. Preserve the existing project and bucket when upgrading. Set all six values.
 
-### 📸 Image Support
-- **Camera**: Take photos directly from the app
-- **Gallery**: Choose existing photos from your phone
-- **Desktop drag-and-drop**: Drag images directly into notes
-- **In-note display**: Images appear inline with your text
-- **Optimized**: Images are compressed to save storage
-- **Easy access**: Image button in title bar for quick access
-
-### 🔍 Search & Organization
-- **Search all notes**: Global search across all notebooks
-- **Search in note**: Find text within a specific note
-- **All Notes tab**: View all notes in one place
-- **Date tracking**: See when notes were last updated
-
-### 🗑️ Trash & Recovery
-- **Safe deletion**: Deleted notes go to Trash (not permanently deleted)
-- **30-day retention**: Notes stay in Trash for 30 days
-- **Restore**: Restore deleted notes anytime
-- **Permanent delete**: Manually delete from Trash if needed
-
-### 📤 Export & Share
-- **Export formats**: PDF, Markdown, HTML
-- **Email notes**: Send notes via email
-- **Screenshot**: Save note as image to phone
-- **Copy link**: Share notes with links
-
-### ⚙️ Settings & More
-- **Storage usage**: See how much cloud storage you're using
-- **Sync status**: Check last sync time and status
-- **Force sync**: Manually trigger cloud sync
-- **Export all data**: Backup all your notebooks
-- **Account management**: View and manage your profile
-
-## 🚀 Getting Started
-
-### Prerequisites
-- Node.js 18+ installed
-- Firebase account (free)
-- Git installed
-
-### Installation
-
-1. **Clone the repository**
-   ```bash
-   git clone <your-repo-url>
-   cd Note
-   ```
-
-2. **Install dependencies**
-   ```bash
-   npm install
-   ```
-
-3. **Set up Firebase**
-   - Create a Firebase project at [firebase.google.com](https://firebase.google.com)
-   - Enable Authentication (Email/Password)
-   - Create Firestore database
-   - Set up Storage bucket
-   - Copy your Firebase config
-
-4. **Configure environment variables**
-   Create a `.env.local` file in the root directory:
-   ```env
-   NEXT_PUBLIC_FIREBASE_API_KEY=your_api_key
-   NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=your_auth_domain
-   NEXT_PUBLIC_FIREBASE_PROJECT_ID=your_project_id
-   NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET=your_storage_bucket
-   NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=your_sender_id
-   NEXT_PUBLIC_FIREBASE_APP_ID=your_app_id
-   ```
-
-5. **Run the development server**
-   ```bash
-   npm run dev
-   ```
-
-6. **Open in browser**
-   Navigate to [http://localhost:3000](http://localhost:3000)
-
-### Deploy to Vercel
-
-1. **Push to GitHub**
-   ```bash
-   git add .
-   git commit -m "Initial commit"
-   git push origin main
-   ```
-
-2. **Connect to Vercel**
-   - Go to [vercel.com](https://vercel.com)
-   - Import your GitHub repository
-   - Add environment variables
-   - Deploy!
-
-3. **Install on iPhone**
-   - Open the deployed URL in Safari
-   - Tap the Share button
-   - Select "Add to Home Screen"
-   - Use it like a native app!
-
-## 🛠️ Tech Stack
-
-- **Frontend**: Next.js 14 (App Router), React, TypeScript
-- **Styling**: Tailwind CSS
-- **Rich Text Editor**: TipTap
-- **Backend**: Firebase (Firestore, Storage, Auth)
-- **Hosting**: Vercel
-- **PWA**: Next.js PWA support
-
-## 📁 Project Structure
-
-```
-note/
-├── src/
-│   ├── app/              # Next.js app directory (routing)
-│   ├── components/       # React components
-│   │   ├── editor/       # Rich text editor
-│   │   ├── notes/        # Note components
-│   │   ├── ui/           # UI components
-│   │   └── layout/       # Layout components
-│   ├── lib/              # Utilities & configs
-│   │   ├── firebase/     # Firebase setup
-│   │   ├── utils/        # Helper functions
-│   │   └── types/        # TypeScript types
-│   ├── hooks/            # Custom React hooks
-│   ├── contexts/         # React contexts
-│   └── styles/           # Global styles
-├── public/               # Static files
-└── package.json          # Dependencies
+```text
+NEXT_PUBLIC_FIREBASE_API_KEY
+NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN
+NEXT_PUBLIC_FIREBASE_PROJECT_ID
+NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET
+NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID
+NEXT_PUBLIC_FIREBASE_APP_ID
 ```
 
-## 🔒 Security
+The web app uses Firebase email/password authentication, Cloud Firestore and Firebase Storage. Never put privileged credentials in client configuration or source control.
 
-- User authentication via Firebase Auth
-- Firestore security rules ensure users can only access their own data
-- All data is encrypted in transit and at rest
-- No data is shared with third parties
+## Release checklist
 
-## 💰 Cost
+- [ ] Confirm a clean production build and the two-session emulator suite.
+- [ ] Verify the existing Vercel project uses the correct GitHub production branch and Firebase web configuration. Check the production commit and **Ready** state after release.
+- [ ] Compare [firestore.rules](firestore.rules) with the rules for the intended Firebase database. Rules are managed separately from the app deployment. Check any additional collections and integrations before publishing changes. Confirm Storage permissions independently.
+- [ ] Back up each device and use a disposable note to check desktop and iPhone Safari in both directions, including reopening in Airplane Mode.
+- [ ] Check image upload and download on the real bucket with a non-sensitive test image.
 
-**Completely Free!**
-- Firebase free tier: 1GB storage, 50K reads/day, 20K writes/day
-- Vercel free tier: Unlimited projects, 100GB bandwidth/month
-- Perfect for personal use
+The current code uses Next.js 16, React 19, TypeScript, TipTap and Firebase. The older troubleshooting documents record the initial implementation. This README and the executable tests describe the current save path.
 
-## 📱 PWA Features
+## License
 
-- **Installable**: Save to iPhone home screen
-- **Offline support**: Full offline functionality with service worker caching
-- **Fast loading**: Optimized for mobile with cached assets
-- **App-like experience**: Full screen, no browser UI
-- **Service Worker**: Caches app shell and assets for instant loading
-- **Long press toolbar**: Long press on mobile to show editing toolbar
-- **Image support**: Camera, gallery, and drag-and-drop (desktop)
-
-## 🤝 Contributing
-
-This is a personal project, but suggestions and feedback are welcome!
-
-## 📄 License
-
-Private project - All rights reserved
-
-## 🙏 Acknowledgments
-
-- Built with [Next.js](https://nextjs.org/)
-- Powered by [Firebase](https://firebase.google.com/)
-- Hosted on [Vercel](https://vercel.com/)
-- Rich text editing by [TipTap](https://tiptap.dev/)
-
----
-
-**Made with ❤️ for personal productivity**
-
-
-
+All rights reserved.

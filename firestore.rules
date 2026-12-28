@@ -1,0 +1,33 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function owns(data) {
+      return request.auth != null && data.userId == request.auth.uid;
+    }
+    function ownsBook(id) {
+      return owns(get(/databases/$(database)/documents/notebooks/$(id)).data);
+    }
+    match /notebooks/{id} {
+      allow get, list, delete: if owns(resource.data);
+      allow create: if owns(request.resource.data) && request.resource.data.id == id;
+      allow update: if owns(resource.data) && owns(request.resource.data);
+    }
+    match /tabs/{id} {
+      allow get, list, delete: if ownsBook(resource.data.notebookId);
+      allow create: if ownsBook(request.resource.data.notebookId) && request.resource.data.id == id;
+      allow update: if ownsBook(resource.data.notebookId)
+                    && request.resource.data.notebookId == resource.data.notebookId;
+    }
+    match /notes/{id} {
+      allow get, list, delete: if owns(resource.data);
+      allow create: if owns(request.resource.data) && request.resource.data.id == id
+                    && ownsBook(request.resource.data.notebookId);
+      allow update: if owns(resource.data) && owns(request.resource.data)
+                    && resource.data.notebookId == request.resource.data.notebookId
+                    && ownsBook(resource.data.notebookId);
+    }
+    match /userPreferences/{id} {
+      allow read, write: if request.auth != null && request.auth.uid == id;
+    }
+  }
+}
