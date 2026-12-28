@@ -10,17 +10,19 @@ The live site is [Noter](https://noter.ryankrajniak.com/) with [Now](https://not
 - [x] Disable the production signup screen and add a separate passphrase.
 - [x] Encrypt private note fields, drafts, queued edits, pictures and JSON backups.
 - [x] Preserve the previous test data separately without copying it into the new notebook.
-- [x] Add single-owner rule templates and tests with a separate account and a guest.
+- [x] Add single-owner rule templates. Pass 106 local checks for owner access, a different account, signed-out requests, validation, the first unlock, notes, pictures and legacy records.
 - [x] Add a standalone backup reader and a manual lock.
 - [x] Add anti-framing, referrer, indexing and content policies for both the current host and the Cloudflare Pages build.
 
 ## Firebase owner setup
 
-- [ ] In the existing project's Authentication → Users, verify the owner email and copy that row's UID. Add an account via the console if necessary. Keep email/password sign-in enabled.
-- [ ] Disable end-user account creation and deletion under Authentication → Settings → User actions where available. Add the hostname `noter.ryankrajniak.com` under Authorized domains.
-- [ ] Save the current deployed rules privately. Confirm this project serves only this app. If shared, preserve other apps’ narrow permissions and remove any overlapping broad permissions.
+- [x] Verify the owner account in Authentication → Users. Use its Firebase UID privately and keep email/password sign-in enabled.
+- [x] Verify `noter.ryankrajniak.com` is already under Authentication → Settings → Authorized domains.
+- [ ] Disable end-user account creation and deletion under Authentication → Settings → User actions. Preserve email enumeration protection.
+- [x] Back up the deployed rules privately and review the legacy collections. Preserve unrelated applications when working with a shared project.
 - [ ] In a private copy of [firestore.rules](firestore.rules), replace the empty string in `owner()` with the single owner UID in quotes. Publish in Firestore Database → Rules. Never publish the blank template over a configured database.
-- [ ] In Rules Playground test a get for `noterKeys/<owner UID>` with no user, a different UID and the owner. Expect deny, deny and allow respectively.
+- [x] In the Rules Playground, check a draft read of `noterKeys/<owner UID>` with no user, a different UID and the owner. Observed deny, deny and allow respectively.
+- [ ] Verify the active rules after publishing, then check that the owner can set up or unlock the notebook.
 - [ ] If a previous dedicated Storage bucket exists, review and apply the [legacy bucket rules](storage.rules) and revoke old photo download tokens. No new bucket is needed.
 - [ ] Review administrator access and enable strong authentication for the hosting and Google accounts.
 
@@ -33,7 +35,7 @@ The live site is [Noter](https://noter.ryankrajniak.com/) with [Now](https://not
 - [x] Switch only the `noter` CNAME to `noter-ryankrajniak.pages.dev`. Verify Cloudflare reports Active with SSL enabled. Check the main domain redirect and the other app still work.
 - [x] Verify a fresh HTTPS response includes `X-Noter-Host: cloudflare-pages`. Open `/base/now` signed out and confirm the login screen preserves the destination.
 - [x] Pause the old Vercel project after the previous DNS cache window. Its root and login returned `503 DEPLOYMENT_PAUSED`. The custom login and shortcut both returned HTTP 200 from Cloudflare. Keep the old project dormant for rollback.
-- [ ] Update the GitHub About website to the custom domain and check its description. This is a repository setting separate from the README.
+- [x] Verify that the GitHub About link opens the Cloudflare site. The repository website is a separate setting from the README.
 
 ## Acceptance
 

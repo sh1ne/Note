@@ -105,9 +105,24 @@ async function run() {
       await denied(() => setDoc(c.ref(path.replace(uid, c.uid || 'guest') + '-new'), data));
     }
   }
+  // Match the first online unlock. The owner must be able to check for
+  // a key that doesn't exist yet, but nobody may read the safety path.
+  assert.equal((await getDocFromServer(a.ref('noterKeys/' + uid))).exists(), false);
+  checks++;
+  await denied(() => getDocFromServer(a.ref('noterKeys/' + b.uid)));
   for (const c of [b, guest]) {
+    await denied(() => getDocFromServer(c.ref('noterSafety/blocked')));
     await denied(() => getDocFromServer(c.ref('noterKeys/' + uid)));
     await denied(() => getDocFromServer(c.ref('noterKeys/' + (c.uid || 'guest'))));
+    await denied(() => setDoc(c.ref('noterKeys/' + uid), {
+      version: 1, salt: 'a'.repeat(43) + '=', check: box,
+    }));
+    // Use valid IDs and payloads so denial cannot depend on a malformed ID.
+    await denied(() => setDoc(c.ref('noterPictures/' + 'b'.repeat(36)), { userId: uid, box }));
+    await denied(() => setDoc(c.ref('noterNotes/new'), { ...fixtures['noterNotes/note'], id: 'new' }));
+    for (const old of ['notes', 'tabs', 'notebooks', 'userPreferences']) {
+      await denied(() => getDocsFromServer(collection(c.db, old)));
+    }
     await denied(() =>
       setDoc(c.ref('noterBooks/theirs'), {
         ...fixtures['noterBooks/book'],
@@ -116,6 +131,11 @@ async function run() {
       }),
     );
   }
+  await denied(() => setDoc(b.ref('noterPictures/' + 'c'.repeat(36)), { userId: b.uid, box }));
+  await denied(() => setDoc(a.ref('noterPictures/' + 'c'.repeat(36)), { userId: b.uid, box }));
+  await denied(() => getDocsFromServer(collection(a.db, 'noterPictures')));
+  await denied(() => updateDoc(a.ref('noterPictures/' + 'a'.repeat(36)), { userId: b.uid }));
+  await denied(() => updateDoc(a.ref('noterPictures/' + 'a'.repeat(36)), { box }));
   await denied(() => setDoc(b.ref('noterPrefs/' + b.uid), { theme: 'purple' }));
   for (const change of [
     { id: 'new' },

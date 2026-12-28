@@ -17,7 +17,7 @@ NEXT_PUBLIC_FIREBASE_APP_ID=demo-note-app
 
 The shell harness personalizes only a temporary copy of the rules for a fixed demo UID. It starts Firebase emulators and a production-mode local app. The test identities are synthetic. HTTPS requests in the browser profiles are blocked. Use fresh emulators only.
 
-- [permissions.cjs](permissions.cjs) exercises ownership, validation, rejected guest and second-account operations and old collection access.
+- [permissions.cjs](permissions.cjs) checks first unlock, existing records, valid and invalid writes, note and picture ownership, and access to legacy collections. Tests use a signed-out client and a second signed-in account as well as the owner. All identities and documents stay in the emulators.
 - [offline.py](offline.py) covers cold launches, sign-in, wrong passphrases, the Now shortcut, two independent device profiles, offline shutdown and reload, conflicts, exports, photos, editing, search, Trash, notebook management and locking.
 - Run `npm audit --omit=dev` for a production dependency check.
 
