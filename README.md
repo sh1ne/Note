@@ -2,7 +2,7 @@
 
 [noter.ryankrajniak.com](https://noter.ryankrajniak.com/) · [Open Now](https://noter.ryankrajniak.com/base/now) · [Release checklist](RELEASE.md) · [Local tests](tests/README.md)
 
-A personal notebook for iPhone and desktop with offline edits, checklists, photos, encrypted backups and two-way sync. The hosting target is Cloudflare Pages. Firebase Authentication and Firestore handle login and storage. See the [cutover checklist](RELEASE.md#hosting-and-metadata) for the production switch and verification. Keep private data out until the owner rules have been checked.
+A personal notebook for iPhone and desktop with offline edits, checklists, photos, encrypted backups and two-way sync. Cloudflare Pages serves the site at [noter.ryankrajniak.com](https://noter.ryankrajniak.com/). Firebase Authentication handles sign-in, and Firestore stores encrypted notebook data and pictures. **Before adding personal data, verify the [Firebase owner rules](RELEASE.md#firebase-owner-setup).**
 
 ## Using Noter
 
@@ -33,11 +33,16 @@ Use Node 22 or 24 and npm. Run `npm ci`, `npm run check` and `npm run build`. Us
 
 ## Cloudflare Pages
 
-Connect this repository to Pages using Git integration. Choose `main`, framework **None**, build command `npm run build:cloudflare` and output directory `out`. Leave the root directory as-is. Use Node 22 or 24. The resulting static app needs no server functions.
+The live project `noter-ryankrajniak` uses **Direct Upload**. Pushing to GitHub updates the source only. The Pages deployment and Firebase rules each have their own release step.
 
-Set the production build variable `NOTER_FIREBASE_WEB` to the existing Firebase web app configuration as one JSON object. Required fields are `apiKey`, `authDomain`, `projectId`, `storageBucket`, `messagingSenderId` and `appId`. Supply only the web client configuration. Never use a service account file. These six public fields are compiled into the browser bundle. Keep them out of repository history. For untrusted preview builds, use a separate test project or disable previews.
+1. Start from a clean checkout of the intended commit on `main` with Node 22 or 24. Run `npm ci` and `npm run check`.
+2. Set `NOTER_FIREBASE_WEB` in the local build environment to the existing Firebase web app JSON. Use the six fields `apiKey`, `authDomain`, `projectId`, `storageBucket`, `messagingSenderId` and `appId`. These public web settings are compiled into the browser bundle. Keep the configuration out of Git. Never use service account credentials.
+3. Run `npm run build:cloudflare`. Use only the production `out` directory. Check that it includes `index.html`, `_next`, `_headers`, `_redirects`, `sw.js` and `manifest.json` at the top level. Keep test builds and source files out of the upload.
+4. In Cloudflare, open **Workers & Pages → noter-ryankrajniak → Create deployment**. Upload the contents of `out` as a folder or a ZIP with `index.html` at its root. Use a preview for testing before publishing to production. No server functions or DNS changes are needed for a normal release.
+5. Run `python3 tests/hosting.py` with curl installed to verify the public site. Open [Now](https://noter.ryankrajniak.com/base/now) in a private browser window. Expect the owner sign-in screen with the return path to Now. Inspect the login response for `X-Noter-Host: cloudflare-pages` and compare the [live manifest](https://noter.ryankrajniak.com/manifest.json) with [the source](public/manifest.json). Check the [recovery page](https://noter.ryankrajniak.com/recover) and [service worker](https://noter.ryankrajniak.com/sw.js).
+6. If a deployment fails, restore the last working compatible Pages deployment. Never loosen Firebase rules to fix a hosting issue.
 
-The export preserves the Home Screen path, login, encrypted backup reader and service worker. Pages serves the client shell on direct notebook bookmarks. The build copies response policies from [cloudflare/_headers](cloudflare/_headers). The standard Node build remains available during migration.
+The export preserves bookmarked routes, the Home Screen shortcut and the encrypted backup reader. [Response headers](cloudflare/_headers) apply to the Cloudflare build. For future automation, see [Cloudflare Direct Upload](https://developers.cloudflare.com/pages/get-started/direct-upload/). The existing project supports Wrangler deployments. Native Git integration requires a new Pages project.
 
 For a local build, the same browser settings can be exported individually in the shell.
 
@@ -50,6 +55,6 @@ NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID
 NEXT_PUBLIC_FIREBASE_APP_ID
 ```
 
-Never commit personal rules, credentials, private notes, backups or environment files. GitHub pushes deploy app code separately from Firebase rules. Earlier troubleshooting documents describe pre-1.0 versions. Use this README, [the release checklist](RELEASE.md) and executable tests for the current build.
+Never commit personal rules, credentials, private notes, backups or environment files. Earlier troubleshooting documents describe pre-1.0 versions. Use this README, [the release checklist](RELEASE.md) and executable tests for the current build.
 
 All rights reserved.

@@ -1,5 +1,7 @@
 # Testing Guide - Production Offline Fix
 
+> This document describes an earlier build. Use the [Noter guide](README.md), [release checks](RELEASE.md) and [current tests](tests/README.md) for the live app.
+
 ## What Was Fixed
 
 **Service Worker rewritten with 3 deterministic lanes:**
@@ -12,16 +14,16 @@
 - Duplicated offline HTML blocks (now single template)
 - Complex conditional logic
 
-## How to Test on Deployed Site (Vercel)
+## How to test on Cloudflare Pages
 
 ### Prerequisites
-1. Wait for Vercel deployment to complete after this commit
+1. Verify the intended build was uploaded to Cloudflare Pages
 2. Open the deployed site on your phone (or desktop with airplane mode)
 
 ### Test Steps
 
 1. **Open app online:**
-   - Go to `https://note-three-delta.vercel.app/base/scratch`
+   - Go to `https://noter.ryankrajniak.com/`
    - Wait for page to fully load
    - Verify you can see your notes
 

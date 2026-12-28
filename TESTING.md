@@ -1,5 +1,7 @@
 # Comprehensive Testing Guide
 
+> This document describes an earlier build. Use the [Noter guide](README.md), [release checks](RELEASE.md) and [current tests](tests/README.md) for the live app.
+
 This document provides a complete testing checklist for the Note App. Test every feature, edge case, and user flow to ensure production readiness.
 
 ## Table of Contents
@@ -30,11 +32,10 @@ This document provides a complete testing checklist for the Note App. Test every
 
 ### Testing on iPhone
 
-**Option 1: Deploy to Vercel (Recommended)**
-1. Push code to GitHub
-2. Vercel auto-deploys
-3. Open deployed URL in Safari on iPhone
-4. Add to Home Screen for PWA experience
+**Option 1 — Cloudflare Pages**
+1. Verify the [Pages deployment](README.md#cloudflare-pages).
+2. Open [Now](https://noter.ryankrajniak.com/base/now) in Safari on iPhone.
+3. Choose Share → Add to Home Screen.
 
 **Option 2: Local Network Testing**
 1. Find computer's IP address (Windows: `ipconfig`, Mac: System Preferences)
@@ -866,7 +867,7 @@ This document provides a complete testing checklist for the Note App. Test every
 2. Test on actual iPhone
 3. Clean up test data
 4. Verify Firebase security rules
-5. Check Vercel deployment
+5. Check the Cloudflare Pages deployment
 
 ---
 

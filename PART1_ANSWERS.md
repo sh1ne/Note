@@ -1,5 +1,7 @@
 # PART 1 - Answers
 
+> This document describes an earlier build. Use the [Noter guide](README.md), [release checks](RELEASE.md) and [current tests](tests/README.md) for the live app.
+
 ## 1) Where is the service worker registered?
 
 **File:** `components/common/ServiceWorkerRegistration.tsx`

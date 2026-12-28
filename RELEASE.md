@@ -1,6 +1,6 @@
 # Noter release checklist
 
-The target is [Noter](https://noter.ryankrajniak.com/) with [Now](https://noter.ryankrajniak.com/base/now) as the Home Screen launch route. Check off live items only after testing them in the owner account.
+The live site is [Noter](https://noter.ryankrajniak.com/) with [Now](https://noter.ryankrajniak.com/base/now) as the Home Screen launch route. Check off live items only after testing them in the owner account.
 
 ## Repository
 
@@ -26,14 +26,13 @@ The target is [Noter](https://noter.ryankrajniak.com/) with [Now](https://noter.
 
 ## Hosting and metadata
 
-- [x] Confirm that the original Cloudflare DNS entry reaches Vercel and serves the expected app over HTTPS.
-- [x] Add a Cloudflare Pages export with the same login, Home Screen, private bookmark and backup URLs.
-- [x] Disable automatic Vercel deployments in the repository. Keep the last working deployment online for the transition.
-- [ ] In Cloudflare → Workers & Pages → Create application, choose Pages and import this GitHub repository. Use the [build settings](README.md#cloudflare-pages). Restrict GitHub access to this repository.
-- [ ] Verify the production Pages deployment at its assigned pages.dev address. Check /login, /base/now, /manifest.json, /recover.html and /sw.js. Test with a fresh browser session.
-- [ ] Save the current DNS target privately for rollback. In Pages → Custom domains, add `noter.ryankrajniak.com`. Review the proposed replacement for the single `noter` CNAME. Leave all unrelated records and redirects untouched.
-- [ ] Wait for Active and HTTPS. Verify the custom domain shows `X-Noter-Host: cloudflare-pages` on a fresh login response. Check that the installed shortcut can refresh online and reopen offline. A successful sign-in followed by a Firestore access warning needs the owner rules above.
-- [ ] After cutover, disconnect the previous Git deployment and pause the old Note project. Verify the custom hostname again before permanently removing any old resources. If cutover fails, keep the existing deployment running and restore the saved record.
+- [x] Verify the original hosting record and save the previous target privately for rollback.
+- [x] Export the app for Cloudflare Pages and disable automatic Vercel deployments in the repository.
+- [x] Deploy the [tested build](https://github.com/sh1ne/Note/commit/df6ffa44998bd8df9f15e28fc2af7a86b0e03080) via [Direct Upload](README.md#cloudflare-pages). Future releases require a separate deployment.
+- [x] Check the Pages address and custom domain against the same build. Verify the HTML, scripts, styles, login, disabled signup, recovery reader, manifest, service worker, icons and response policies.
+- [x] Switch only the `noter` CNAME to `noter-ryankrajniak.pages.dev`. Verify Cloudflare reports Active with SSL enabled. Check the main domain redirect and the other app still work.
+- [x] Verify a fresh HTTPS response includes `X-Noter-Host: cloudflare-pages`. Open `/base/now` signed out and confirm the login screen preserves the destination.
+- [x] Pause the old Vercel project after the previous DNS cache window. Its root and login returned `503 DEPLOYMENT_PAUSED`. The custom login and shortcut both returned HTTP 200 from Cloudflare. Keep the old project dormant for rollback.
 - [ ] Update the GitHub About website to the custom domain and check its description. This is a repository setting separate from the README.
 
 ## Acceptance

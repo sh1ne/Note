@@ -1,5 +1,7 @@
 # Testing Steps - Service Worker Verification
 
+> This document describes an earlier build. Use the [Noter guide](README.md), [release checks](RELEASE.md) and [current tests](tests/README.md) for the live app.
+
 ## PART A: Enable Debug Banner (Desktop Chrome)
 
 ### Step 1: Enable Debug Mode
@@ -24,7 +26,7 @@ You should see a **green or red banner at the top** of the page showing:
 ## PART B: Test Offline Navigation (Desktop Chrome)
 
 ### Step 1: Load Pages Online
-1. Go to: `http://localhost:3000/base/scratch` (or your Vercel URL)
+1. Go to: `http://localhost:3000/base/scratch` (or [Noter](https://noter.ryankrajniak.com/))
 2. Wait for page to fully load
 3. Click "Short-Term" tab once
 4. Wait for it to load
@@ -49,7 +51,7 @@ You should see a **green or red banner at the top** of the page showing:
 
 ### Step 1: Enable Debug Banner on iPhone
 1. Open Safari on iPhone
-2. Go to your Vercel URL: `https://note-three-delta.vercel.app/base/scratch`
+2. Open [Noter](https://noter.ryankrajniak.com/) in Safari.
 3. Open Safari settings (share button → "Add to Home Screen" if needed, or just use Safari)
 4. Open the page
 5. **To enable debug banner on iPhone:**

@@ -36,3 +36,7 @@ PAGES_TEST_BIN="$(command -v wrangler)" bash tests/emulators.sh
 ```
 
 The test harness serves a temporary copy of the export, enabling loopback connections only in that copy. It checks the Cloudflare response header before the tests. Never publish an emulator build.
+
+## Public hosting check
+
+Run `python3 tests/hosting.py` from the production checkout with curl on your path. This read-only check requests the public site at `noter.ryankrajniak.com`. It checks response policies, login and signup routing, the shortcut, icons, service worker and recovery reader. It uses no credentials and makes no Firebase requests. Run the emulator suite separately to test signed-in behavior.

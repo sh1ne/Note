@@ -1,4 +1,6 @@
-# Note App - Project Context & Current Status
+# Note App project history
+
+> This document describes an earlier build. Use the [Noter guide](README.md), [release checks](RELEASE.md) and [current tests](tests/README.md) for the live app.
 
 ## What This Application Does
 
@@ -7,7 +9,7 @@ This is a **note-taking web application** (similar to Evernote or OneNote) built
 - **Backend**: Firebase (Firestore for data, Firebase Auth for authentication, Firebase Storage for images)
 - **Offline Storage**: IndexedDB (via idb library)
 - **Service Worker**: For asset caching and offline page loading
-- **Deployment**: Vercel
+- **Deployment**: Cloudflare Pages
 
 ### Core Features
 1. **Notebooks**: Users can create multiple notebooks to organize notes
@@ -204,8 +206,8 @@ This works but might cause issues with:
 
 ## Environment
 
-- **URL**: https://note-three-delta.vercel.app
-- **Repository**: Private GitHub repo
-- **Deployment**: Automatic via Vercel on push to `main` branch
+- **URL**: https://noter.ryankrajniak.com
+- **Repository**: [sh1ne/Note](https://github.com/sh1ne/Note)
+- **Deployment**: [Cloudflare Pages Direct Upload](README.md#cloudflare-pages)
 - **Browser Testing**: Chrome DevTools with Network → Offline simulation
 
