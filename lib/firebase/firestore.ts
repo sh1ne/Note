@@ -8,14 +8,11 @@ import {
   deleteDoc,
   query,
   where,
-  orderBy,
   Timestamp,
-  writeBatch,
 } from 'firebase/firestore';
 import { db } from './config';
 import { Notebook, Tab, Note, UserPreferences } from '../types';
-import { createSlug, ensureUniqueSlug } from '../utils/slug';
-import { extractImageUrls } from '../utils/imageHelpers';
+import { openNote, sealNote, seal, unseal, type SealedNote } from '../vault';
 
 // Retry helper for Firestore operations
 // NOTE: This is kept separate from lib/utils/retry.ts because Firestore requires special handling:
@@ -58,13 +55,9 @@ export const createNotebook = async (notebook: Omit<Notebook, 'id' | 'slug'> & {
     throw new Error('Firestore can only be used in browser');
   }
   
-  // Generate unique slug
-  const baseSlug = createSlug(notebook.name);
-  const existingNotebooks = await getNotebooks(notebook.userId);
-  const existingSlugs = existingNotebooks.map(nb => nb.slug || '');
-  const uniqueSlug = ensureUniqueSlug(baseSlug, existingSlugs);
-  
-  const notebookRef = doc(collection(db, 'notebooks'));
+  // Opaque paths keep names out of browser history and hosting logs.
+  const uniqueSlug = notebook.isDefault ? 'my-notebook' : 'book-' + crypto.randomUUID();
+  const notebookRef = doc(collection(db, 'noterBooks'));
   const notebookData = {
     ...notebook,
     slug: uniqueSlug,
@@ -72,7 +65,7 @@ export const createNotebook = async (notebook: Omit<Notebook, 'id' | 'slug'> & {
     createdAt: Timestamp.now(),
     updatedAt: Timestamp.now(),
   };
-  await setDoc(notebookRef, notebookData);
+  await setDoc(notebookRef, {...notebookData,name:seal('book:'+notebookRef.id,notebook.name)});
   
   // Cache the new notebook
   const newNotebook: Notebook = {
@@ -116,28 +109,15 @@ export const getNotebooks = async (userId: string): Promise<Notebook[]> => {
   // Online: query Firestore
   return retryFirestoreOperation(async () => {
   const q = query(
-    collection(db, 'notebooks'),
+    collection(db, 'noterBooks'),
     where('userId', '==', userId)
   );
   const snapshot = await getDocs(q);
   const notebooks: Notebook[] = [];
-  const batch = writeBatch(db);
-  let needsUpdate = false;
-  
   for (const docSnapshot of snapshot.docs) {
     const data = docSnapshot.data();
-    // Ensure slug exists (for backwards compatibility with existing notebooks)
-    let slug = data.slug;
-    if (!slug) {
-      slug = createSlug(data.name || 'notebook');
-      // Ensure uniqueness
-      const existingSlugs = notebooks.map(nb => nb.slug || '');
-      slug = ensureUniqueSlug(slug, existingSlugs);
-      // Update in Firestore
-      batch.update(docSnapshot.ref, { slug });
-      needsUpdate = true;
-    }
-    
+    const slug = data.slug;
+    data.name = unseal<string>('book:'+docSnapshot.id,data.name);
     notebooks.push({
       id: docSnapshot.id,
       ...data,
@@ -145,15 +125,6 @@ export const getNotebooks = async (userId: string): Promise<Notebook[]> => {
       createdAt: data.createdAt.toDate(),
       updatedAt: data.updatedAt.toDate(),
     } as Notebook);
-  }
-  
-  // Persist slugs if any were missing (non-blocking)
-  // Don't block the app from loading if this fails
-  if (needsUpdate) {
-    batch.commit().catch((err) => {
-      console.error('Failed to persist slugs to Firestore:', err);
-      // Log but don't throw - notebooks are already in memory with slugs
-    });
   }
   
     // Cache all notebooks for offline access
@@ -176,25 +147,11 @@ export const updateNotebook = async (
   notebookId: string,
   updates: Partial<Notebook>
 ) => {
-  const notebookRef = doc(db, 'notebooks', notebookId);
-  
-  // If name is being updated, regenerate slug
-  if (updates.name) {
-    const currentNotebook = await getDoc(notebookRef);
-    if (currentNotebook.exists()) {
-      const currentData = currentNotebook.data() as Notebook;
-      const baseSlug = createSlug(updates.name);
-      const existingNotebooks = await getNotebooks(currentData.userId);
-      const existingSlugs = existingNotebooks
-        .filter(nb => nb.id !== notebookId)
-        .map(nb => nb.slug || '');
-      const uniqueSlug = ensureUniqueSlug(baseSlug, existingSlugs);
-      updates.slug = uniqueSlug;
-    }
-  }
+  const notebookRef = doc(db, 'noterBooks', notebookId);
   
   await updateDoc(notebookRef, {
     ...updates,
+    ...(updates.name ? {name:seal('book:'+notebookId,updates.name)} : {}),
     updatedAt: Timestamp.now(),
   });
   
@@ -217,6 +174,7 @@ export const updateNotebook = async (
         const notebook: Notebook = {
           id: notebookDoc.id,
           ...data,
+          name: unseal<string>('book:'+notebookDoc.id,data.name),
           createdAt: data.createdAt.toDate(),
           updatedAt: data.updatedAt.toDate(),
         } as Notebook;
@@ -251,7 +209,7 @@ export const getNotebookBySlug = async (userId: string, slug: string): Promise<N
   // Online: query Firestore
   try {
   const q = query(
-    collection(db, 'notebooks'),
+    collection(db, 'noterBooks'),
     where('userId', '==', userId),
     where('slug', '==', slug)
   );
@@ -271,6 +229,7 @@ export const getNotebookBySlug = async (userId: string, slug: string): Promise<N
     const notebook = {
     id: doc.id,
     ...doc.data(),
+    name: unseal<string>('book:'+doc.id,doc.data().name),
     createdAt: doc.data().createdAt.toDate(),
     updatedAt: doc.data().updatedAt.toDate(),
   } as Notebook;
@@ -310,16 +269,16 @@ export const deleteAllNotesForNotebook = async (notebookId: string, userId?: str
     constraints.push(where('userId', '==', userId));
   }
   
-  const q = query(collection(db, 'notes'), ...constraints);
+  const q = query(collection(db, 'noterNotes'), ...constraints);
   const snapshot = await getDocs(q);
   
   let deletedCount = 0;
   for (const noteDoc of snapshot.docs) {
     try {
-      await deleteDoc(doc(db, 'notes', noteDoc.id));
+      await deleteDoc(doc(db, 'noterNotes', noteDoc.id));
       deletedCount++;
     } catch (error) {
-      console.error(`Error deleting note ${noteDoc.id}:`, error);
+      throw error;
     }
   }
   
@@ -330,17 +289,17 @@ export const deleteAllNotesForNotebook = async (notebookId: string, userId?: str
  * Delete all tabs for a notebook (including staple tabs)
  */
 export const deleteAllTabsForNotebookIncludingStaple = async (notebookId: string): Promise<number> => {
-  const tabsRef = collection(db, 'tabs');
+  const tabsRef = collection(db, 'noterTabs');
   const q = query(tabsRef, where('notebookId', '==', notebookId));
   const snapshot = await getDocs(q);
   
   let deletedCount = 0;
   for (const tabDoc of snapshot.docs) {
     try {
-      await deleteDoc(doc(db, 'tabs', tabDoc.id));
+      await deleteDoc(doc(db, 'noterTabs', tabDoc.id));
       deletedCount++;
     } catch (error) {
-      console.error(`Error deleting tab ${tabDoc.id}:`, error);
+      throw error;
     }
   }
   
@@ -357,12 +316,14 @@ export const deleteNotebook = async (notebookId: string, userId?: string) => {
   console.log(`Deleted ${deletedTabsCount} tabs for notebook ${notebookId}`);
   
   // Finally, delete the notebook itself
-  await deleteDoc(doc(db, 'notebooks', notebookId));
+  await deleteDoc(doc(db, 'noterBooks', notebookId));
+  const { getDB } = await import('../utils/localStorage');
+  await (await getDB()).delete('notebooks',notebookId);
 };
 
 // Tabs
 export const createTab = async (tab: Omit<Tab, 'id'>) => {
-  const tabRef = doc(collection(db, 'tabs'));
+  const tabRef = doc(collection(db, 'noterTabs'));
   const tabData = {
     ...tab,
     id: tabRef.id,
@@ -374,7 +335,7 @@ export const createTab = async (tab: Omit<Tab, 'id'>) => {
 
 export const getTabs = async (notebookId: string): Promise<Tab[]> => {
   const q = query(
-    collection(db, 'tabs'),
+    collection(db, 'noterTabs'),
     where('notebookId', '==', notebookId)
   );
   const snapshot = await getDocs(q);
@@ -389,17 +350,17 @@ export const getTabs = async (notebookId: string): Promise<Tab[]> => {
 };
 
 export const updateTab = async (tabId: string, updates: Partial<Tab>) => {
-  const tabRef = doc(db, 'tabs', tabId);
+  const tabRef = doc(db, 'noterTabs', tabId);
   await updateDoc(tabRef, updates);
 };
 
 export const deleteTab = async (tabId: string) => {
-  await deleteDoc(doc(db, 'tabs', tabId));
+  await deleteDoc(doc(db, 'noterTabs', tabId));
 };
 
 // Notes
 export const createNote = async (note: Omit<Note, 'id'>) => {
-  const noteRef = doc(collection(db, 'notes'));
+  const noteRef = doc(collection(db, 'noterNotes'));
   const noteData = {
     ...note,
     id: noteRef.id,
@@ -407,18 +368,16 @@ export const createNote = async (note: Omit<Note, 'id'>) => {
     updatedAt: Timestamp.now(),
     deletedAt: null,
   };
-  await setDoc(noteRef, noteData);
+  await setDoc(noteRef, sealNote({...noteData,createdAt:noteData.createdAt.toDate(),updatedAt:noteData.updatedAt.toDate()}));
   return noteRef.id;
 };
 
 export function readNote(snapshot: QueryDocumentSnapshot): Note {
   const data = snapshot.data();
-  return {
-    ...data, id: snapshot.id, content: data.content || '', contentPlain: data.contentPlain || '',
-    images: data.images?.length ? data.images : extractImageUrls(data.content),
-    createdAt: data.createdAt.toDate(), updatedAt: data.updatedAt.toDate(),
-    deletedAt: data.deletedAt?.toDate() || null,
-  } as Note;
+  return openNote({
+    ...data, id: snapshot.id, createdAt: data.createdAt.toDate(),
+    updatedAt: data.updatedAt.toDate(), deletedAt: data.deletedAt?.toDate() || null,
+  } as SealedNote);
 }
 
 export async function getNotes(notebookId: string, tabId: string | undefined, userId: string): Promise<Note[]> {
@@ -427,7 +386,7 @@ export async function getNotes(notebookId: string, tabId: string | undefined, us
   if (!navigator.onLine) {
     notes = (await getAllNotesLocally()).filter(n => n.userId === userId && n.notebookId === notebookId && !n.deletedAt);
   } else {
-    const q = query(collection(db, 'notes'), where('notebookId', '==', notebookId),
+    const q = query(collection(db, 'noterNotes'), where('notebookId', '==', notebookId),
       where('userId', '==', userId), where('deletedAt', '==', null));
     const snapshot = await getDocs(q);
     if (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) {
@@ -440,7 +399,7 @@ export async function getNotes(notebookId: string, tabId: string | undefined, us
 export const deleteNote = async (noteId: string) => {
   const { isPending, getDB } = await import('../utils/localStorage');
   if (!navigator.onLine || await isPending(noteId)) throw Error('Sync this note before deleting it.');
-  const noteRef = doc(db, 'notes', noteId);
+  const noteRef = doc(db, 'noterNotes', noteId);
   await updateDoc(noteRef, {
     deletedAt: Timestamp.now(),
   });
@@ -451,7 +410,7 @@ export const deleteNote = async (noteId: string) => {
 };
 
 export const restoreNote = async (noteId: string) => {
-  const noteRef = doc(db, 'notes', noteId);
+  const noteRef = doc(db, 'noterNotes', noteId);
   await updateDoc(noteRef, {
     deletedAt: null,
     updatedAt: Timestamp.now(),
@@ -459,24 +418,24 @@ export const restoreNote = async (noteId: string) => {
 };
 
 export const permanentlyDeleteNote = async (noteId: string) => {
-  await deleteDoc(doc(db, 'notes', noteId));
+  await deleteDoc(doc(db, 'noterNotes', noteId));
 };
 
 /**
  * Delete ALL notes for a user (use with caution!)
  */
 export const deleteAllNotesForUser = async (userId: string): Promise<number> => {
-  const notesRef = collection(db, 'notes');
+  const notesRef = collection(db, 'noterNotes');
   const q = query(notesRef, where('userId', '==', userId));
   const snapshot = await getDocs(q);
   
   let deletedCount = 0;
   for (const noteDoc of snapshot.docs) {
     try {
-      await deleteDoc(doc(db, 'notes', noteDoc.id));
+      await deleteDoc(doc(db, 'noterNotes', noteDoc.id));
       deletedCount++;
     } catch (error) {
-      console.error(`Error deleting note ${noteDoc.id}:`, error);
+      throw error;
     }
   }
   
@@ -488,7 +447,7 @@ export const deleteAllNotesForUser = async (userId: string): Promise<number> => 
  * This will delete all tabs except staple tabs (Scratch, Now, etc.)
  */
 export const deleteAllTabsForNotebook = async (notebookId: string, keepStapleTabs: boolean = true): Promise<number> => {
-  const tabsRef = collection(db, 'tabs');
+  const tabsRef = collection(db, 'noterTabs');
   const q = query(tabsRef, where('notebookId', '==', notebookId));
   const snapshot = await getDocs(q);
   
@@ -501,10 +460,10 @@ export const deleteAllTabsForNotebook = async (notebookId: string, keepStapleTab
     }
     
     try {
-      await deleteDoc(doc(db, 'tabs', tabDoc.id));
+      await deleteDoc(doc(db, 'noterTabs', tabDoc.id));
       deletedCount++;
     } catch (error) {
-      console.error(`Error deleting tab ${tabDoc.id}:`, error);
+      throw error;
     }
   }
   
@@ -541,16 +500,9 @@ export const getDeletedNotes = async (
     constraints.push(where('userId', '==', userId));
   }
   
-  const q = query(collection(db, 'notes'), ...constraints);
+  const q = query(collection(db, 'noterNotes'), ...constraints);
   const snapshot = await getDocs(q);
-  const allNotes = snapshot.docs.map((doc) => ({
-    id: doc.id,
-    ...doc.data(),
-    createdAt: doc.data().createdAt.toDate(),
-    updatedAt: doc.data().updatedAt.toDate(),
-    deletedAt: doc.data().deletedAt?.toDate() || null,
-  })) as Note[];
-  
+  const allNotes = snapshot.docs.map(readNote);
   // Filter for deleted notes (deletedAt is not null)
   const deletedNotes = allNotes.filter((n) => n.deletedAt !== null);
   
@@ -567,7 +519,7 @@ export const getUserPreferences = async (
   userId: string
 ): Promise<UserPreferences | null> => {
   if (!navigator.onLine) return null;
-  const prefRef = doc(db, 'userPreferences', userId);
+  const prefRef = doc(db, 'noterPrefs', userId);
   const snapshot = await getDoc(prefRef);
   if (snapshot.exists()) {
     return snapshot.data() as UserPreferences;
@@ -579,7 +531,7 @@ export const updateUserPreferences = async (
   userId: string,
   updates: Partial<UserPreferences>
 ) => {
-  const prefRef = doc(db, 'userPreferences', userId);
+  const prefRef = doc(db, 'noterPrefs', userId);
   await setDoc(prefRef, updates, { merge: true });
 };
 

@@ -1,6 +1,6 @@
 {
-  "name": "note-app",
-  "version": "0.1.0",
+  "name": "noter",
+  "version": "1.0.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -9,6 +9,7 @@
     "check": "tsc --noEmit"
   },
   "dependencies": {
+    "@noble/ciphers": "2.5.0",
     "@tiptap/extension-code-block": "^2.7.0",
     "@tiptap/extension-color": "^2.7.0",
     "@tiptap/extension-highlight": "^2.7.0",

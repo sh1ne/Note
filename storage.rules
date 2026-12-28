@@ -1,0 +1,8 @@
+rules_version = '2';
+// For an old bucket dedicated to this app. New pictures go to Firestore.
+// Existing Firebase download tokens must be revoked separately.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{path=**} { allow read, write: if false; }
+  }
+}

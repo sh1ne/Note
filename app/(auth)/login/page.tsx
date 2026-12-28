@@ -1,9 +1,9 @@
 'use client';
 
 import { useState } from 'react';
-import { useRouter } from 'next/navigation';
+
 import { signIn } from '@/lib/firebase/auth';
-import Link from 'next/link';
+
 
 export default function LoginPage() {
   const [email, setEmail] = useState('');
@@ -11,7 +11,7 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const router = useRouter();
+
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -23,9 +23,9 @@ export default function LoginPage() {
       const next = new URLSearchParams(location.search).get('returnTo');
       const destination = next && /^\/[a-z0-9-]+\/[a-z0-9-]+(\?id=[a-zA-Z0-9_-]+)?$/.test(next)
         ? next : '/notebook';
-      router.replace(destination);
+      location.replace(destination);
     } catch (err: any) {
-      setError(err.message || 'Failed to sign in');
+      setError(navigator.onLine ? 'Unable to sign in. Check your email and password.' : 'Connect to sign in.');
     } finally {
       setLoading(false);
     }
@@ -34,7 +34,8 @@ export default function LoginPage() {
   return (
     <div className="min-h-screen flex items-center justify-center bg-black text-white p-4">
       <div className="w-full max-w-md">
-        <h1 className="text-3xl font-bold mb-8 text-center">Note App</h1>
+        <img src="/icon-192.png" alt="" width="64" height="64" className="rounded-xl mx-auto mb-4"/>
+        <h1 className="text-3xl font-bold mb-8 text-center">Noter</h1>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label htmlFor="email" className="block mb-2">
@@ -46,7 +47,7 @@ export default function LoginPage() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required
-              autoComplete="email"
+              autoComplete="username"
               className="w-full px-4 py-2 bg-gray-900 border border-gray-700 rounded text-white"
             />
           </div>
@@ -83,12 +84,7 @@ export default function LoginPage() {
             {loading ? 'Signing in...' : 'Sign In'}
           </button>
         </form>
-        <p className="mt-4 text-center text-sm text-gray-400">
-          Don't have an account?{' '}
-          <Link href="/signup" className="text-white underline">
-            Sign up
-          </Link>
-        </p>
+        <p className="mt-4 text-center text-sm text-gray-400">Private notebook · Owner sign-in only</p>
       </div>
     </div>
   );

@@ -8,11 +8,11 @@ self.addEventListener('install', event => {
     const page = await fetch('/', { cache: 'reload' });
     if (!page.ok || !page.headers.get('content-type')?.includes('text/html')) throw Error('No shell');
     const html = await page.clone().text();
-    const assets = new Set(['/favicon.svg', '/manifest.json']);
+    const assets = new Set(['/favicon.svg', '/manifest.json', '/icon-180.png', '/icon-192.png', '/icon-512.png', '/recover.html']);
     for (const match of html.matchAll(/(?:src|href)="(\/_next\/static\/[^"]+)"/g)) {
       assets.add(match[1].replaceAll('&amp;', '&'));
     }
-    if (assets.size <= 2) throw Error('Incomplete shell');
+    if (assets.size <= 6) throw Error('Incomplete shell');
     await cache.addAll([...assets]);
     await cache.put('/', page);
     // Do not reload editors during an upgrade.
@@ -39,7 +39,7 @@ self.addEventListener('fetch', event => {
         return (await (await caches.open(name)).match('/', {ignoreVary: true})) || Response.error();
       }
     })());
-  } else if (url.pathname.startsWith('/_next/static/') || ['/manifest.json', '/favicon.svg'].includes(url.pathname)) {
+  } else if (url.pathname.startsWith('/_next/static/') || ['/manifest.json', '/favicon.svg', '/icon-180.png', '/icon-192.png', '/icon-512.png', '/recover.html'].includes(url.pathname)) {
     event.respondWith((async () => {
       const cache = await caches.open(name);
       const hit = await cache.match(request, {ignoreVary: true});

@@ -24,6 +24,7 @@ export default function Home() {
   if (!user) return <p className="p-6">Connect to the internet and sign in to open your notes.</p>;
   const [book, note] = route.pathname.split('/').filter(Boolean);
   const key = user.uid + ':' + route.pathname;
+  if (route.pathname === '/base/now') return <Start key={key} startNow />;
   if (!book || book === 'notebook') return <Start key={key} />;
   return <Book key={user.uid + ':' + book} slug={book} uid={user.uid}>
     {note === 'more' ? <Settings key={key} /> :

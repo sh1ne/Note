@@ -1,33 +1,82 @@
 rules_version = '2';
+// Noter only. Insert the one allowed Firebase Authentication UID in the empty
+// string in owner() before publishing. Keep personalized rules out of Git.
 service cloud.firestore {
   match /databases/{database}/documents {
-    function owns(data) {
-      return request.auth != null && data.userId == request.auth.uid;
+    function owner() {
+      return request.auth != null && request.auth.uid == '' && request.auth.uid.size() > 0;
     }
-    function ownsBook(id) {
-      return owns(get(/databases/$(database)/documents/notebooks/$(id)).data);
+    function mine(d) { return owner() && d.userId == request.auth.uid; }
+    function book(id) {
+      return id is string && id.matches('^[A-Za-z0-9_-]{1,128}$') &&
+        mine(get(/databases/$(database)/documents/noterBooks/$(id)).data);
     }
-    match /notebooks/{id} {
-      allow get, list, delete: if owns(resource.data);
-      allow create: if owns(request.resource.data) && request.resource.data.id == id;
-      allow update: if owns(resource.data) && owns(request.resource.data);
+    function validBox(value) {
+      return value is string && value.size() >= 41 && value.size() <= 980000
+        && value.matches('^[A-Za-z0-9+/]{16}[.][A-Za-z0-9+/]+={0,2}$');
     }
-    match /tabs/{id} {
-      allow get, list, delete: if ownsBook(resource.data.notebookId);
-      allow create: if ownsBook(request.resource.data.notebookId) && request.resource.data.id == id;
-      allow update: if ownsBook(resource.data.notebookId)
-                    && request.resource.data.notebookId == resource.data.notebookId;
+    function validateBook(d,id) {
+      return mine(d) && d.keys().hasOnly(['id','userId','name','slug','createdAt','updatedAt','isDefault'])
+        && d.id == id && validBox(d.name) && d.name.size() < 8192
+        && d.slug.matches('^(my-notebook|book-[a-f0-9-]{36})$')
+        && d.createdAt is timestamp && d.updatedAt is timestamp && d.isDefault is bool;
     }
-    match /notes/{id} {
-      allow get, list, delete: if owns(resource.data);
-      allow create: if owns(request.resource.data) && request.resource.data.id == id
-                    && ownsBook(request.resource.data.notebookId);
-      allow update: if owns(resource.data) && owns(request.resource.data)
-                    && resource.data.notebookId == request.resource.data.notebookId
-                    && ownsBook(resource.data.notebookId);
+    function validateNote(d,id) {
+      return mine(d) && d.keys().hasOnly(['id','userId','notebookId','tabId','box','createdAt','updatedAt',
+          'deletedAt','isArchived','revision','changeId'])
+        && d.id == id && book(d.notebookId) && validBox(d.box)
+        && d.tabId is string && d.tabId.size() <= 128 && d.isArchived is bool
+        && d.createdAt is timestamp && d.updatedAt is timestamp
+        && (d.deletedAt == null || d.deletedAt is timestamp)
+        && d.get('revision',0) is int && d.get('revision',0) >= 0
+        && d.get('changeId','') is string && d.get('changeId','').size() <= 64;
     }
-    match /userPreferences/{id} {
-      allow read, write: if request.auth != null && request.auth.uid == id;
+    function validateTab(d,id) {
+      return owner() && d.keys().hasOnly(['id','name','icon','order','isLocked','isStaple','createdAt','notebookId'])
+        && d.id == id && book(d.notebookId) && d.createdAt is timestamp
+        && d.isLocked is bool && d.isStaple is bool && d.order is int
+        && d.name in ['Scratch','Now','Short-Term','Long-term','All Notes','More','Note']
+        && d.icon is string && d.icon.size() < 20;
     }
+    function validatePrefs(d) {
+      return d.keys().hasOnly(['currentNotebookId','theme','fontSize'])
+        && d.get('currentNotebookId','') is string && d.get('currentNotebookId','').size() <= 128
+        && d.get('theme','dark') in ['light','dark','purple','blue']
+        && d.get('fontSize','medium') in ['small','medium','large'];
+    }
+    match /noterKeys/{uid} {
+      allow get: if owner() && request.auth.uid == uid;
+      allow create: if owner() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['version','salt','check'])
+        && request.resource.data.version == 1
+        && request.resource.data.salt.matches('^[A-Za-z0-9+/]{43}=$')
+        && request.resource.data.check.size() < 128 && validBox(request.resource.data.check);
+    }
+    match /noterBooks/{id} {
+      allow get,list,delete: if mine(resource.data);
+      allow create: if validateBook(request.resource.data,id);
+      allow update: if mine(resource.data) && validateBook(request.resource.data,id)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name','updatedAt','isDefault']);
+    }
+    match /noterNotes/{id} {
+      allow get,list,delete: if mine(resource.data);
+      allow create: if validateNote(request.resource.data,id);
+      allow update: if mine(resource.data) && validateNote(request.resource.data,id)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['box','updatedAt','deletedAt','changeId','revision']);
+    }
+    match /noterTabs/{id} {
+      allow get,list,delete: if owner() && book(resource.data.notebookId);
+      allow create: if validateTab(request.resource.data,id);
+    }
+    match /noterPrefs/{uid} {
+      allow get,delete: if owner() && request.auth.uid == uid;
+      allow create,update: if owner() && request.auth.uid == uid && validatePrefs(request.resource.data);
+    }
+    match /noterPictures/{id} {
+      allow get,delete: if mine(resource.data);
+      allow create: if mine(request.resource.data) && id.matches('^[a-f0-9-]{36}$')
+        && request.resource.data.keys().hasOnly(['userId','box']) && validBox(request.resource.data.box);
+    }
+    // No client access to the prior, unencrypted test collections.
   }
 }

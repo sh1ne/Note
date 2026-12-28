@@ -15,9 +15,9 @@ function SyncQueueManager() {
 export default function Providers({ children }: { children: React.ReactNode }) {
   return (
     <ErrorBoundary>
+      <ServiceWorkerRegistration />
       <AuthProvider>
         <ThemeProvider>
-          <ServiceWorkerRegistration />
           <ServiceWorkerDebug />
           <SyncQueueManager />
           {children}

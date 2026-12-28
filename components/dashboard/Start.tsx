@@ -16,7 +16,8 @@ const STAPLE_NOTES = [
   { name: 'Long-term', icon: '📆', order: 4 },
 ];
 
-export default function NotebookPage() {
+export default function NotebookPage({startNow=false}: {startNow?:boolean}) {
+  const target = (slug: string) => '/' + slug + (startNow ? '/now' : '/scratch');
   const { user, loading: authLoading } = useAuth();
 
   const [error, setError] = useState<string | null>(null);
@@ -40,9 +41,9 @@ export default function NotebookPage() {
 
       if (!navigator.onLine) {
         const cached = await getNotebooks(user.uid);
-        const book = cached.find(n => n.id === localStorage.getItem('last-book:' + user.uid)) || cached[0];
+        const book = cached.find(n=>n.isDefault) || cached.find(n => n.id === localStorage.getItem('last-book:' + user.uid)) || cached[0];
         if (!book) throw Error('Open a notebook online first to make it available offline.');
-        router.replace('/' + book.slug + '/scratch');
+        router.replace(target(book.slug));
         return;
       }
 
@@ -54,7 +55,7 @@ export default function NotebookPage() {
         const notebooks = await getNotebooks(user.uid);
         const currentNotebook = notebooks.find(nb => nb.id === prefs.currentNotebookId);
         if (currentNotebook) {
-          router.replace(`/${currentNotebook.slug}`);
+          router.replace(target(currentNotebook.slug));
           return;
         }
       }
@@ -64,9 +65,9 @@ export default function NotebookPage() {
 
       if (notebooks.length > 0) {
         // Use first notebook
-        const notebook = notebooks[0];
+        const notebook = notebooks.find(n => n.isDefault) || notebooks[0];
         await updateUserPreferences(user.uid, { currentNotebookId: notebook.id });
-        router.replace(`/${notebook.slug}`);
+        router.replace(target(notebook.slug));
         return;
       }
 
@@ -155,7 +156,7 @@ export default function NotebookPage() {
       const notebooks = await getNotebooks(user.uid);
       const newNotebook = notebooks.find(nb => nb.id === notebookId);
       if (newNotebook) {
-        router.replace(`/${newNotebook.slug}`);
+        router.replace(target(newNotebook.slug));
       } else {
         // Fallback to ID if slug not found (shouldn't happen)
         router.replace(`/notebook/${notebookId}`);

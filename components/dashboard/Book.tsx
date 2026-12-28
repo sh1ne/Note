@@ -55,12 +55,12 @@ export default function Book({ uid, slug, children }: {
       if (!notebook) { setError('Notebook unavailable.'); return; }
       notebookId = notebook.id;
       localStorage.setItem('last-book:' + uid, notebook.id);
-      const q = query(collection(db, 'notes'), where('userId', '==', uid),
+      const q = query(collection(db, 'noterNotes'), where('userId', '==', uid),
         where('notebookId', '==', notebook.id), where('deletedAt', '==', null));
       stop = onSnapshot(q, {includeMetadataChanges: true}, snapshot => {
         if (!alive || auth.currentUser?.uid !== uid || ticket !== epoch ||
             snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return;
-        void cacheRemote(snapshot.docs.map(readNote), uid, notebook.id, true).then(notes => {
+        void Promise.resolve().then(()=>cacheRemote(snapshot.docs.map(readNote), uid, notebook.id, true)).then(notes => {
           if (!alive || ticket !== epoch) return;
           knownIds = new Set(notes.map(n => n.id));
           fresh = true;

@@ -1,55 +1,62 @@
 'use client';
 
 import Image from '@tiptap/extension-image';
+import { photoID, pictureURL } from '@/lib/firebase/storage';
 
-// Extended Image extension with width attribute support
+const size = (value: unknown) =>
+  ['100px', '150px', '300px', '500px', '100%'].includes(String(value)) ? String(value) : 'auto';
 export const ImageResize = Image.extend({
   addAttributes() {
     return {
       ...this.parent?.(),
-      width: {
+      src: {
         default: null,
-        parseHTML: (element) => {
-          const width = element.getAttribute('width') || element.style.width;
-          return width;
-        },
-        renderHTML: (attributes) => {
-          if (!attributes.width) {
-            return {
-              style: 'max-width: 100%; height: auto; display: block;',
-            };
-          }
-          // Always use style attribute for better compatibility
-          const widthValue = typeof attributes.width === 'string' 
-            ? attributes.width 
-            : `${attributes.width}px`;
-          
-          // For fixed pixel sizes, use exact width without max-width constraint
-          // This allows images to be larger than container if needed (with horizontal scroll)
-          // For percentage or auto, use max-width: 100% to prevent overflow
-          const isPercentage = widthValue === '100%';
-          const isAuto = widthValue === 'auto';
-          
-          if (isAuto) {
-            // Original size - use max-width to prevent overflow
-            return {
-              style: 'max-width: 100%; height: auto; display: block;',
-            };
-          } else if (isPercentage) {
-            // Full width - use 100% with max-width as safety
-            return {
-              style: `width: 100%; height: auto; max-width: 100%; display: block;`,
-            };
-          } else {
-            // Fixed pixel size (150px, 300px, 500px) - use exact width
-            // Don't use max-width: 100% here, let it be the exact size
-            // The container should handle overflow if needed
-            return {
-              style: `width: ${widthValue}; height: auto; display: block;`,
-            };
-          }
-        },
+        parseHTML: (element) => element.getAttribute('data-noter-photo'),
+        renderHTML: (attrs) => ({ 'data-noter-photo': attrs.src }),
       },
+      width: {
+        default: 'auto',
+        parseHTML: (element) => size(element.getAttribute('width') || element.style.width),
+        renderHTML: (attrs) => ({ width: size(attrs.width) }),
+      },
+    };
+  },
+  parseHTML() {
+    return [{ tag: 'img[data-noter-photo^="noter-photo:"]' }];
+  },
+  addNodeView() {
+    return ({ node }) => {
+      const dom = document.createElement('img');
+      dom.alt = 'Loading picture…';
+      dom.style.cssText = 'max-width:100%;height:auto;display:block;width:' + size(node.attrs.width);
+      const id = photoID(String(node.attrs.src));
+      let active = true;
+      let url = '';
+      const read = async () => {
+        if (!id || url || !active) return;
+        try {
+          const next = await pictureURL(id);
+          if (!active || url) {
+            URL.revokeObjectURL(next);
+            return;
+          }
+          url = next;
+          dom.src = url;
+          dom.alt = 'Note picture';
+        } catch {
+          dom.alt = 'Picture unavailable. Reconnect and reopen the note.';
+        }
+      };
+      window.addEventListener('online', read);
+      void read();
+      return {
+        dom,
+        destroy() {
+          active = false;
+          window.removeEventListener('online', read);
+          if (url) URL.revokeObjectURL(url);
+        },
+      };
     };
   },
 });

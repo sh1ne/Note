@@ -1,7 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-  <rect width="100" height="100" fill="#000000"/>
-  <text x="50" y="70" font-size="60" text-anchor="middle" fill="#ffffff">📝</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#10151b"/>
+  <path fill="#a0f1ce" d="M103 103h78l150 198V103h78v306h-78L181 211v198h-78z"/>
+  <path d="M331 103h78v78h-78z" fill="#ecfff6"/>
 </svg>
-
-
-

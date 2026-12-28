@@ -71,7 +71,7 @@ export default function RichTextEditor({
       Underline,
       ImageResize.configure({
         inline: true,
-        allowBase64: true,
+        allowBase64: false,
       }),
       Link.configure({
         openOnClick: false,
@@ -250,51 +250,26 @@ export default function RichTextEditor({
     };
   }, [editor]);
 
-  // Handle drag and drop for images (desktop only)
   useEffect(() => {
     if (!editor || !userId || !noteId) return;
-    
-    const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
-    if (isMobile) return;
-    
-    const editorWrapper = document.querySelector('.bg-bg-primary') as HTMLElement;
-    if (!editorWrapper) return;
-    
-    const handleDragOver = (e: Event) => {
-      const dragEvent = e as DragEvent;
-      dragEvent.preventDefault();
-      dragEvent.stopPropagation();
+    const area = editor.view.dom;
+    const transfer = (event:ClipboardEvent|DragEvent) => {
+      const source = 'clipboardData' in event ? event.clipboardData : event.dataTransfer;
+      const file = Array.from(source?.files ?? []).find(f=>f.type.startsWith('image/'));
+      if (!file) return;
+      event.preventDefault();
+      event.stopPropagation();
+      void import('@/lib/firebase/storage').then(m=>m.uploadImage(file,userId,noteId)).then(src=>{
+        if (!editor.isDestroyed) editor.chain().focus().setImage({src}).run();
+      }).catch(()=>alert('Could not add the photo. Connect and choose a JPEG or PNG under 25 MB.'));
     };
-    
-    const handleDrop = async (e: Event) => {
-      const dragEvent = e as DragEvent;
-      dragEvent.preventDefault();
-      dragEvent.stopPropagation();
-      
-      const files = dragEvent.dataTransfer?.files;
-      if (!files || files.length === 0) return;
-      
-      const imageFile = Array.from(files).find(file => file.type.startsWith('image/'));
-      if (!imageFile) return;
-      
-      try {
-        const { uploadImage } = await import('@/lib/firebase/storage');
-        const imageUrl = await uploadImage(imageFile, userId, noteId);
-        editor.chain().focus().setImage({ src: imageUrl }).run();
-      } catch (error) {
-        console.error('Error uploading image:', error);
-      }
+    area.addEventListener('drop',transfer,true);
+    area.addEventListener('paste',transfer,true);
+    return ()=>{
+      area.removeEventListener('drop',transfer,true);
+      area.removeEventListener('paste',transfer,true);
     };
-    
-    editorWrapper.addEventListener('dragover', handleDragOver);
-    editorWrapper.addEventListener('drop', handleDrop);
-    
-    return () => {
-      editorWrapper.removeEventListener('dragover', handleDragOver);
-      editorWrapper.removeEventListener('drop', handleDrop);
-    };
-  }, [editor, userId, noteId]);
-
+  },[editor,userId,noteId]);
 
   if (!editor) {
     return null;
@@ -435,7 +410,7 @@ function EditorToolbar({
       editor.chain().focus().setImage({ src: imageUrl }).run();
     } catch (error) {
       console.error('Error uploading image:', error);
-      // Could show a toast here
+      alert('Could not add the photo. Connect and choose a JPEG or PNG under 25 MB.');
     } finally {
       setIsUploading(false);
       // Reset file input so same file can be selected again

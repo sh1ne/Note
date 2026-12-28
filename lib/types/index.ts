@@ -36,7 +36,7 @@ export interface Note {
   title: string;
   content: string; // HTML from TipTap
   contentPlain: string; // For search
-  images: string[]; // Firebase Storage URLs
+  images: string[]; // Opaque encrypted photo references
   createdAt: Date;
   updatedAt: Date;
   isArchived: boolean;

@@ -1,23 +1,37 @@
-# Note
+# Noter
 
-A personal notebook for iPhone and desktop. Open the same account on both devices. The regular tabs are Scratch, Now, Short-Term, Long-term, All Notes and More. Use **+** to create a note. All Notes lists custom notes and searches the current notebook, including the four fixed notes.
+[noter.ryankrajniak.com](https://noter.ryankrajniak.com/) · [Open Now](https://noter.ryankrajniak.com/base/now) · [Release checklist](RELEASE.md) · [Local tests](tests/README.md)
 
-## Saving and recovery
+A personal notebook for iPhone and desktop with offline edits, checklists, photos, encrypted backups and two-way sync. The custom address requires the Vercel domain and DNS setup in the [release checklist](RELEASE.md). The existing Vercel project remains the deployment target.
 
-- **Saving** means the edit is being written to this browser's IndexedDB database.
-- **On device** or **Sync pending** means the local copy is available. Keep the browser's site data intact.
-- **Synced** means the app has a confirmed cloud version. **Retrying** means the service has not confirmed a write. Reconnect and choose **More → Sync Now** to retry.
-- **Not saved** means local storage failed. Keep the tab open, copy the text to a safe location and retry after resolving the storage issue.
-- When two devices edit the same note independently, the app keeps the remote version in the original and creates a separate conflict copy under **All Notes**. Compare both before removing either one.
-- Use **More → Download Backup** for JSON. This includes the current account's pending edits and any recovery snapshot made when moving from the previous version. Offline exports cover cached notebooks. Images are links. Protect the downloaded file as private data.
+## Using Noter
 
-For offline access, first sign in and open the notebook online in the browser or installed web app you intend to use. Allow the initial service worker installation and notebook download to finish. Offline text editing, note creation and renaming work from that cache. New image uploads, first sign-in, deletion and notebook administration require connectivity. Reopen the app online to finish syncing after closing it. Browser storage can be cleared or evicted. Keep backups.
+1. Set up the single Firebase account and publish the owner rules before the first use. Sign in with email and password, then create a **separate passphrase** of at least 16 characters on one device. Store it in a trusted password manager. Losing it can mean losing every note. Resetting the account password cannot recover it.
+2. On each device, open the notebook online once. In iPhone Safari, open [Now](https://noter.ryankrajniak.com/base/now), then choose **Share → Add to Home Screen** and turn on **Open as Web App** if offered. Launch the new N icon online before relying on it offline. Installed copies have separate caches. Replace old shortcuts manually.
+3. The regular site opens Scratch. The Home Screen icon opens Now in the default notebook. Use **+** for custom notes. **All Notes** lists custom notes. Search also checks Scratch, Now, Short-Term and Long-term. **More** has theme, font, notebook, Trash and backup controls.
+4. Use **More → Lock now** before leaving a device. The page also locks after five idle minutes or on reload. Keep your device screen lock enabled. Use **Sign Out** to end the Firebase session.
+
+## Saving and backup
+
+- **Saving** means a local write is underway. **On device** means this browser has the encrypted draft. Text creation, renaming and editing work offline after setup. Keep the site data until all changes sync.
+- **Synced** means the server confirmed a version. If **Retrying** or **Sync pending** persists, reconnect, keep the app open and use **More → Sync Now**. If **Not saved** appears, keep the page open, copy your text to safety and retry. Split very long notes.
+- When devices edit independently, check **All Notes** for a conflict copy and compare both versions. Initial sign-in, adding pictures, deletions and notebook administration require a connection. Opened pictures are cached when space permits.
+- **More → Download Backup** downloads encrypted JSON, including active notes, pending edits and available pictures. Offline exports cover cached notebooks. Trash is excluded. Also download the [standalone backup reader](public/recover.html) from More. Open it locally in a modern browser to read an export without an account or server. It does not import records into the live database.
+- Ordinary copy, email, system sharing and text-file export expose the selected plain text to the chosen destination. Treat these as separate from encrypted backups.
+
+## Privacy boundaries
+
+The sign-in screen and source are public. [Firestore rules](firestore.rules) restrict access to one configured Firebase UID. The checked-in template denies everyone until configured. There is no public signup flow. Disable self-service signup in Firebase as well. The app requires the private key-record path to be readable and a reserved safety path to be denied before online setup.
+
+New notebook names, custom titles, text, formatted content, picture references, photos, pending changes and backup contents use client-side AES-256-GCM with fresh random nonces and record-specific authenticated context. The browser derives the in-memory key with PBKDF2-HMAC-SHA-256, a random 32-byte salt and 600,000 iterations. Firebase handles sign-in independently. IDs, timestamps, settings, size and activity metadata remain visible. A person controlling an unlocked session, compromised device or deployed code could access readable data. This is not an audited password manager. Store credentials and recovery codes in a dedicated password manager.
+
+Version 1 uses separate Firestore collections and a separate IndexedDB cache. It leaves old unencrypted test records, old downloads and old browser caches untouched. New photos are compressed to JPEG and encrypted in separate, size-limited Firestore records without public download links. Removed pictures can leave encrypted objects behind so references in conflict copies survive. The previous Storage bucket is unnecessary for new uploads. The [Storage template](storage.rules) closes client access on a dedicated legacy bucket. Revoke old download tokens separately.
 
 ## Development
 
-Use Node 22 or 24 and npm. Run `npm ci`, then `npm run dev` for the editor. Service worker registration is production-only. Use `npm run check`, `npm run build` and `npm start` to check the production app. See [the emulator test](tests/README.md) for a local setup that never needs real notes.
+Use Node 22 or 24 and npm. Run `npm ci`, `npm run check` and `npm run build`. Use `npm start` for production service-worker tests. See [tests/README.md](tests/README.md) for the emulator setup. Keep production accounts and test builds separate.
 
-For a real project, use the existing Firebase web app's configuration in local environment variables or Vercel project settings. Preserve the existing project and bucket when upgrading. Set all six values.
+Use the existing Firebase web app configuration in the Vercel project. The public browser configuration uses these variable names.
 
 ```text
 NEXT_PUBLIC_FIREBASE_API_KEY
@@ -28,18 +42,6 @@ NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID
 NEXT_PUBLIC_FIREBASE_APP_ID
 ```
 
-The web app uses Firebase email/password authentication, Cloud Firestore and Firebase Storage. Never put privileged credentials in client configuration or source control.
-
-## Release checklist
-
-- [ ] Confirm a clean production build and the two-session emulator suite.
-- [ ] Verify the existing Vercel project uses the correct GitHub production branch and Firebase web configuration. Check the production commit and **Ready** state after release.
-- [ ] Compare [firestore.rules](firestore.rules) with the rules for the intended Firebase database. Rules are managed separately from the app deployment. Check any additional collections and integrations before publishing changes. Confirm Storage permissions independently.
-- [ ] Back up each device and use a disposable note to check desktop and iPhone Safari in both directions, including reopening in Airplane Mode.
-- [ ] Check image upload and download on the real bucket with a non-sensitive test image.
-
-The current code uses Next.js 16, React 19, TypeScript, TipTap and Firebase. The older troubleshooting documents record the initial implementation. This README and the executable tests describe the current save path.
-
-## License
+Never commit personal rules, credentials, private notes, backups or environment files. GitHub pushes deploy app code separately from Firebase rules. Earlier troubleshooting documents describe pre-1.0 versions. Use this README, [the release checklist](RELEASE.md) and executable tests for the current build.
 
 All rights reserved.

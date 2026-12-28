@@ -6,8 +6,9 @@ from uuid import uuid4
 from playwright.sync_api import sync_playwright, expect
 
 URL = 'http://127.0.0.1:3111'
-email = 'offline-' + uuid4().hex + '@example.test'
-password = uuid4().hex
+email = 'owner@example.test'
+password = 'local-emulator-only'
+phrase = 'Disposable test only ' + uuid4().hex
 errors = []
 expect.set_options(timeout=18000)
 
@@ -17,19 +18,37 @@ def page_for(ctx):
     ctx.route('https://**/*', lambda route: route.abort())
     page = ctx.new_page()
     page.set_default_timeout(18000)
-    page.add_init_script("""window.addEventListener("note-sync-error", e => console.error(e.detail.error.message))""")
+    page.add_init_script("""Object.defineProperty(navigator,'share',{value:async data=>{window.testShare=data}});
+      Object.defineProperty(navigator,'clipboard',{value:{writeText:async data=>{window.testCopy=data}}});
+      window.addEventListener("note-sync-error", e => console.error(e.detail.error.message))""")
     page.on('pageerror', lambda err: errors.append(str(err)))
     page.on('console', lambda msg: print('Console error:', msg.text[:140])
             if msg.type == 'error' and 'ERR_INTERNET_DISCONNECTED' not in msg.text else None)
     return page
 
 
+def unlock(page, setup=False, wrong=False):
+    field = page.locator('[name=phrase]')
+    if wrong:
+        field.fill('incorrect passphrase')
+        page.locator('button[type=submit]').click()
+        expect(page.locator('p[role=alert]')).to_contain_text('Could not unlock')
+        expect(page.locator('.tiptap')).to_have_count(0)
+    field.fill(phrase)
+    if setup:
+        page.locator('[name=confirm]').fill(phrase)
+    page.locator('button[type=submit]').click()
+    expect(field).to_have_count(0)
+
+
 def sign_in(page, signup=False):
     page.goto(URL + ('/signup' if signup else '/login'))
     page.wait_for_function('() => !!navigator.serviceWorker.controller')
+    expect(page.get_by_text('Sign up', exact=True)).to_have_count(0)
     page.locator('#email').fill(email)
     page.locator('#password').fill(password)
     page.locator('button[type=submit]').click()
+    unlock(page,setup=signup)
     expect(page.locator('h1')).to_have_text('Scratch')
     expect(page.locator('.tiptap')).to_be_visible()
 
@@ -47,7 +66,7 @@ def tab(page, label):
 
 def stored(page, store):
     return page.evaluate("""async name => {
-      const db = await new Promise(res => indexedDB.open('notes-db').onsuccess = e => res(e.target.result));
+      const db = await new Promise(res => indexedDB.open('noter-v1-noter-demo-owner').onsuccess = e => res(e.target.result));
       const rows = await new Promise(res => db.transaction(name).objectStore(name).getAll().onsuccess = e => res(e.target.result));
       db.close();
       return rows;
@@ -56,6 +75,213 @@ def stored(page, store):
 
 def synced(page):
     expect(page.get_by_role('status').first).to_have_text('Synced')
+
+
+def decode_backup(page,data):
+    return page.evaluate("""async ([data,phrase])=>{
+      const un64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+      const enc=new TextEncoder();
+      const base=await crypto.subtle.importKey('raw',enc.encode(phrase),'PBKDF2',false,['deriveKey']);
+      const key=await crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:un64(data.header.salt),iterations:600000},
+        base,{name:'AES-GCM',length:256},false,['decrypt']);
+      const [iv,cipher]=data.box.split('.');
+      return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({
+        name:'AES-GCM',iv:un64(iv),additionalData:enc.encode('noter:v1:'+data.uid+':export')},key,un64(cipher))));
+    }""",[data,phrase])
+
+
+def extended(a,b):
+    import base64
+    image = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=')
+    def upload(page, width):
+        with page.expect_file_chooser() as pick:
+            page.get_by_role('button',name='Insert Image',exact=True).click()
+        pick.value.set_files({'name':'private-test.png','mimeType':'image/png','buffer':image})
+        page.locator('[data-size="'+width+'"]').click()
+
+    def photos(page,count):
+        expect(page.locator('.tiptap img:not(.ProseMirror-separator)')).to_have_count(count)
+        page.wait_for_function('''count=>{const nodes=[...document.querySelectorAll('.tiptap img:not(.ProseMirror-separator)')];
+          return nodes.length===count && nodes.every(img=>img.complete && img.naturalWidth>0 && img.src.startsWith("blob:"))}''',arg=count)
+
+    upload(a,'150px')
+    photos(a,1)
+    synced(a)
+    photos(b,1)
+    assert b.locator('.tiptap img:not(.ProseMirror-separator)').first.evaluate('e=>e.style.width')=='150px'
+    b.reload()
+    unlock(b)
+    photos(b,1)
+    upload(b,'auto')
+    photos(a,2)
+    synced(b)
+    b.context.set_offline(True)
+    b.reload()
+    unlock(b)
+    photos(b,2)
+    b.context.set_offline(False)
+    synced(b)
+    print('PASS photo picker, resize, second device, offline reopen and reverse upload')
+    a.locator('.tiptap').click()
+    a.keyboard.press('End')
+    for type in ['paste','drop']:
+        a.evaluate('''type=>{
+          const dt=new DataTransfer(),canvas=document.createElement('canvas');
+          const bytes=Uint8Array.from(atob(canvas.toDataURL().split(',')[1]),c=>c.charCodeAt(0));
+          dt.items.add(new File([bytes],'test.png',{type:'image/png'}));
+          const e=type==='paste'?new ClipboardEvent('paste',{clipboardData:dt,bubbles:true,cancelable:true}):
+            new DragEvent('drop',{dataTransfer:dt,bubbles:true,cancelable:true});
+          document.querySelector('.tiptap').dispatchEvent(e);
+        }''',type)
+        photos(a,3 if type=='paste' else 4)
+        synced(a)
+    photos(b,4)
+    print('PASS pasting and dropping pictures and authenticated sync')
+    tab(b,'More')
+    with b.expect_download() as download:
+        b.get_by_text('Download Backup',exact=True).click()
+    data=json.loads(download.value.path().read_text())
+    exported=decode_backup(b,data)
+    assert len(exported['pictures'])==4 and not exported['missing']
+    reader=a.context.new_page()
+    reader.goto(URL+'/recover.html')
+    reader.locator('#backup').set_input_files({'name':'copy.json','mimeType':'application/json','buffer':json.dumps(data).encode()})
+    reader.locator('#phrase').fill(phrase)
+    reader.locator('#read').click()
+    expect(reader.locator('#status')).to_contain_text('4 pictures')
+    expect(reader.locator('main img')).to_have_count(4)
+    reader.locator('#lock').click()
+    expect(reader.locator('#reader')).to_be_visible()
+    reader.close()
+    print('PASS Web Crypto and the standalone backup reader recovered four encrypted pictures')
+    tab(a,'Short')
+    replace(a,'Format this line')
+    a.keyboard.press('Control+a')
+    for label,selector in [('Bold','strong'),('Italic','em'),('Underline','u'),('Strikethrough','s')]:
+        a.get_by_title(label,exact=True).click()
+        expect(a.locator('.tiptap '+selector)).to_be_visible()
+    a.keyboard.press('ArrowRight')
+    a.keyboard.press('Enter')
+    a.keyboard.type('Check me')
+    a.get_by_title('Task List',exact=True).click()
+    a.locator('.tiptap input[type=checkbox]').check()
+    synced(a)
+    tab(b,'Short')
+    expect(b.locator('.tiptap input[type=checkbox]')).to_be_checked()
+    a.get_by_title('Find',exact=True).click()
+    field=a.get_by_placeholder('Search in note...')
+    field.fill('format')
+    assert a.evaluate('CSS.highlights.get("note-match").size')==1
+    field.press('Escape')
+    a.get_by_title('Share Note').click()
+    a.get_by_text('Copy to Clipboard',exact=False).first.click()
+    assert 'Format this line' in a.evaluate('window.testCopy')
+    a.get_by_title('Share Note').click()
+    a.get_by_text('Share via App',exact=False).click()
+    assert 'Format this line' in a.evaluate('window.testShare.text')
+    a.get_by_title('Share Note').click()
+    with a.expect_download() as down:
+        a.get_by_text('Export as Text File',exact=False).click()
+    assert 'Format this line' in down.value.path().read_text()
+    print('PASS bold, italic, underline, strikethrough, checklist sync, find and text export')
+    tab(a,'All Notes')
+    a.get_by_title('Search',exact=True).click()
+    a.get_by_placeholder('Search notes...').fill('format this')
+    expect(a.locator('.line-clamp-2').first).to_contain_text('Format this line')
+    a.get_by_placeholder('Search notes...').fill('Travel list')
+    a.get_by_text('Travel list',exact=True).click()
+    assert 'travel-list' not in a.url
+    a.get_by_title('Delete Note',exact=True).click()
+    a.get_by_role('button',name='Delete',exact=True).click()
+    tab(a,'More')
+    a.get_by_text('View Deleted Notes',exact=True).click()
+    a.get_by_title('Restore note').click()
+    expect(a.get_by_title('Restore note')).to_have_count(0)
+    a.get_by_role('button',name='✕',exact=True).first.click()
+    tab(a,'All Notes')
+    expect(a.get_by_text('Travel list',exact=True)).to_be_visible()
+    print('PASS search fixed and custom notes, private title URL, delete and restore')
+    tab(a,'More')
+    a.get_by_title('Purple',exact=True).click()
+    expect(a.locator('html')).to_have_attribute('data-theme','purple')
+    a.get_by_role('button',name='Large',exact=True).click()
+    expect(a.locator('body')).to_have_attribute('data-font-size','large')
+    a.get_by_title('Create new notebook').click()
+    a.get_by_placeholder('Enter notebook name').fill('Testing private notebook')
+    a.get_by_role('button',name='Create',exact=True).click()
+    book = a.get_by_role('link',name='Testing private notebook')
+    expect(book).to_be_visible()
+    book.locator('../..').get_by_title('Rename notebook').click()
+    a.get_by_placeholder('Enter notebook name').fill('Renamed Test')
+    a.get_by_role('button',name='Rename',exact=True).last.click()
+    book=a.get_by_role('link',name='Renamed Test')
+    expect(book).to_be_visible()
+    book.locator('../..').get_by_title('Set as default').click()
+    a.get_by_role('button',name='Set Default',exact=True).click()
+    expect(book).to_contain_text('Default')
+    a.goto(URL+'/base/now')
+    unlock(a)
+    expect(a.locator('h1')).to_have_text('Now')
+    expect(a.locator('.tiptap')).to_have_text('')
+    assert '/book-' in a.url and 'renamed' not in a.url
+    expect(a.locator('html')).to_have_attribute('data-theme','purple')
+    expect(a.locator('body')).to_have_attribute('data-font-size','large')
+    print('PASS theme, font selection, create, rename, default notebook and Now shortcut')
+    tab(a,'More')
+    old=a.get_by_role('link',name='My Notebook')
+    old.locator('../..').get_by_title('Set as default').click()
+    a.get_by_role('button',name='Set Default',exact=True).click()
+    expect(old).to_contain_text('Default')
+    book.locator('../..').get_by_title('Delete notebook').click()
+    a.get_by_role('button',name='Delete',exact=True).last.click()
+    expect(a.locator('h1')).to_have_text('Scratch')
+    assert 'Testing private notebook' not in str(stored(a,'notebooks'))
+    print('PASS notebook removal with default preserved')
+    a.get_by_role('button',name='Create new note',exact=True).first.click()
+    expect(a.locator('h1')).to_have_text('Note')
+    upload(a,'100px')
+    photos(a,1)
+    synced(a)
+    tab(a,'All Notes')
+    a.wait_for_function('() => [...document.querySelectorAll("img")].some(e=>e.alt==="Note preview" && e.naturalWidth>0)')
+    a.get_by_title('Search',exact=True).click()
+    a.get_by_placeholder('Search notes...').fill('Format this')
+    expect(a.get_by_title('Delete note',exact=True)).to_have_count(0)
+    expect(a.locator('input[type=checkbox]')).to_have_count(0)
+    print('PASS protected built-in notes in search and decoded list thumbnail')
+    tab(a,'Long')
+    replace(a,'List example')
+    a.get_by_title('Bullet List').click()
+    expect(a.locator('.tiptap ul')).to_be_visible()
+    a.get_by_title('Undo',exact=True).click()
+    expect(a.locator('.tiptap ul')).to_have_count(0)
+    a.get_by_title('Redo',exact=True).click()
+    expect(a.locator('.tiptap ul')).to_be_visible()
+    a.get_by_title('Numbered List').click()
+    expect(a.locator('.tiptap ol')).to_be_visible()
+    for pos in ['Center','Right','Left']:
+        a.get_by_title('Align '+pos).click()
+        expect(a.locator('.tiptap p').first).to_have_css('text-align',pos.lower())
+    synced(a)
+    print('PASS list types, undo, redo, alignment and simulated clipboard and native share output')
+    tab(a,'All Notes')
+    a.get_by_text('Select All',exact=True).click()
+    a.get_by_role('button',name='Delete (3)',exact=True).click()
+    a.get_by_role('button',name='Delete',exact=True).click()
+    expect(a.get_by_text('No notes yet.',exact=False)).to_be_visible()
+    tab(a,'More')
+    a.get_by_text('View Deleted Notes',exact=True).click()
+    expect(a.get_by_title('Restore note')).to_have_count(3)
+    a.get_by_title('Permanently delete',exact=True).first.click()
+    a.get_by_role('button',name='Delete Permanently',exact=True).click()
+    expect(a.get_by_title('Restore note')).to_have_count(2)
+    a.get_by_role('button',name='✕',exact=True).first.click()
+    print('PASS bulk move to Trash and permanent removal of a disposable note')
+    a.evaluate('''()=>{const orig=Date.now;Date.now=()=>orig()+310000;document.dispatchEvent(new Event('visibilitychange'))}''')
+    expect(a.locator('[name=phrase]')).to_be_visible()
+    expect(a.get_by_placeholder('Search notes...')).to_have_count(0)
+    print('PASS idle lock on return from background')
+
 
 
 def run(pw, profile):
@@ -68,6 +294,10 @@ def run(pw, profile):
     phone = pw.chromium.launch_persistent_context(profile, **phone_params, **options)
     a, b = page_for(desktop), page_for(phone)
     try:
+        manifest=a.request.get(URL+'/manifest.json').json()
+        assert manifest['start_url']=='/base/now' and manifest['short_name']=='Noter'
+        for icon in manifest['icons']:
+            assert a.request.get(URL+icon['src']).body().startswith(b'\x89PNG')
         sign_in(a, signup=True)
         replace(a, 'The last keystroke!')
         tab(a, 'Now')
@@ -102,7 +332,8 @@ def run(pw, profile):
         phone.close()
         phone = pw.chromium.launch_persistent_context(profile, offline=True, **phone_params, **options)
         b = page_for(phone)
-        b.goto(URL + '/my-notebook/now')
+        b.goto(URL + '/base/now')
+        unlock(b,wrong=True)
         expect(b.locator('.tiptap')).to_have_text('Offline text.')
         b.get_by_role('button', name='Create new note', exact=True).first.click()
         expect(b.locator('h1')).to_have_text('Note')
@@ -113,6 +344,7 @@ def run(pw, profile):
         expect(b.locator('h1')).to_have_text('Travel list')
         expect(b.get_by_role('status').first).to_have_text('On device')
         b.reload()
+        unlock(b)
         expect(b.locator('.tiptap')).to_have_text('Made offline!')
         expect(b.locator('h1')).to_have_text('Travel list')
         assert len(stored(b, 'syncQueue')) == 2
@@ -126,7 +358,7 @@ def run(pw, profile):
         a.get_by_text('Travel list', exact=True).click()
         expect(a.locator('.tiptap')).to_have_text('Made offline!')
         b.wait_for_function('''async () => {
-          const db = await new Promise(res => indexedDB.open('notes-db').onsuccess = e => res(e.target.result));
+          const db = await new Promise(res => indexedDB.open('noter-v1-noter-demo-owner').onsuccess = e => res(e.target.result));
           const rows = await new Promise(res => db.transaction('syncQueue').objectStore('syncQueue').count().onsuccess = e => res(e.target.result));
           db.close();
           return rows === 0;
@@ -148,6 +380,7 @@ def run(pw, profile):
         print('PASS concurrent edits preserved as original and one conflict copy')
         phone.set_offline(True)
         b.goto(URL + '/')
+        unlock(b)
         expect(b.locator('h1')).to_have_text('Scratch')
         expect(b.locator('.tiptap')).to_have_text('Desktop -> phone')
         replace(b, 'Keep my latest sentence')
@@ -157,8 +390,11 @@ def run(pw, profile):
         with b.expect_download() as export:
             b.get_by_text('Download Backup', exact=True).click()
         data = json.loads(export.value.path().read_text())
-        assert data['pending'][0]['data']['contentPlain'] == 'Keep my latest sentence'
-        assert len(data['notebooks'][0]['notes']) == 6
+        assert data['format']=='noter-1' and 'Keep my latest sentence' not in json.dumps(data)
+        assert 'Keep my latest sentence' not in str(stored(b,'syncQueue')+stored(b,'notes'))
+        exported = decode_backup(b,data)
+        assert exported['pending'][0]['data']['contentPlain']=='Keep my latest sentence'
+        assert len(exported['notebooks'][0]['notes'])==6
         print('PASS offline home launch and JSON backup includes device edits')
         phone.set_offline(False)
         b.get_by_text('Sync Now', exact=True).click()
@@ -167,11 +403,12 @@ def run(pw, profile):
         expect(b.get_by_text('All changes saved', exact=True)).to_be_visible()
         b.get_by_text('Sign Out', exact=True).click()
         expect(b.locator('#email')).to_be_visible()
-        b.goto(URL + '/my-notebook/now')
+        b.goto(URL + '/base/now')
         expect(b.locator('#email')).to_be_visible()
         b.locator('#email').fill(email)
         b.locator('#password').fill(password)
         b.locator('button[type=submit]').click()
+        unlock(b)
         expect(b.locator('h1')).to_have_text('Now')
         expect(b.locator('.tiptap')).to_have_text('Offline text.')
         print('PASS manual sync, sign out, sign back in through saved shortcut')
@@ -193,34 +430,30 @@ def run(pw, profile):
         phone.set_offline(True)
         replace(b, 'Belongs only to the first account')
         expect(b.get_by_role('status').first).to_have_text('On device')
-        original = stored(b, 'syncQueue')[0]
-        # Use the demo sign-up form to switch local Firebase identities.
         phone.set_offline(False)
-        b.goto(URL + '/signup')
-        b.locator('#email').fill('second-' + email)
+        synced(b)
+        expect(a.locator('.tiptap')).to_have_text('Belongs only to the first account')
+        tab(b,'More')
+        b.get_by_text('Lock now',exact=True).click()
+        expect(b.locator('.tiptap')).to_have_count(0)
+        unlock(b,wrong=True)
+        b.get_by_text('Sign Out',exact=True).click()
+        b.locator('#email').fill('second@example.test')
         b.locator('#password').fill(password)
         b.locator('button[type=submit]').click()
-        expect(b.locator('h1')).to_have_text('Scratch')
-        tab(b, 'Now')
-        expect(b.locator('.tiptap')).to_have_text('')
-        assert original['data']['userId'] != stored(b, 'auth')[0]['userId']
-        replace(b, 'Second account')
-        synced(b)
-        expect(a.locator('.tiptap')).not_to_have_text('Second account')
-        tab(b, 'More')
-        b.get_by_text('Sign Out', exact=True).click()
-        expect(b.locator('#email')).to_be_visible()
+        expect(b.locator('p[role=alert]')).to_contain_text('not enabled')
+        expect(b.locator('.tiptap')).to_have_count(0)
+        b.get_by_text('Sign Out',exact=True).click()
         sign_in(b)
-        tab(b, 'Now')
+        tab(b,'Now')
         expect(b.locator('.tiptap')).to_have_text('Belongs only to the first account')
-        expect(a.locator('.tiptap')).to_have_text('Belongs only to the first account')
-        synced(b)
-        print('PASS separate account on a shared device and recovery after switching back')
+        print('PASS manual lock, wrong passphrase, second account denied and original account recovery')
+        extended(a,b)
         assert not errors, errors
     except Exception:
         for page in [a, b]:
             if not page.is_closed():
-                print(page.url, page.locator('body').inner_text()[:450], errors[:3], [(row['data']['title'],row['create']) for row in stored(page,'syncQueue')])
+                print(page.url, page.locator('body').inner_text()[:450], errors[:3], '')
         raise
     finally:
         phone.close()

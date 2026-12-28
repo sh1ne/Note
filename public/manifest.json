@@ -1,12 +1,20 @@
 {
-  "name": "Note App",
-  "short_name": "Note",
-  "description": "A modern note-taking app for iPhone",
-  "start_url": "/",
+  "id": "/",
+  "name": "Noter",
+  "short_name": "Noter",
+  "description": "Private notes and checklists across your devices.",
+  "start_url": "/base/now",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#000000",
   "theme_color": "#000000",
-  "orientation": "portrait",
-  "icons": []
+  "icons": [
+    {"src":"/icon-192.png","sizes":"192x192","type":"image/png"},
+    {"src":"/icon-512.png","sizes":"512x512","type":"image/png"},
+    {"src":"/icon-512.png","sizes":"512x512","type":"image/png","purpose":"maskable"}
+  ],
+  "shortcuts": [
+    {"name":"Now","url":"/base/now"},
+    {"name":"Scratch","url":"/"}
+  ]
 }
-

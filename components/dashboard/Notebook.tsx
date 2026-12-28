@@ -123,7 +123,7 @@ export default function NotebookPage() {
           )}
         </div>
       <div className="container mx-auto p-4">
-        <NoteList notes={notes} notebookId={notebookId}
+        <NoteList key={searchQuery} notes={notes} notebookId={notebookId}
           onNoteClick={note => router.push(notePath(notebookSlug, note))} />
       </div>
       <BottomNav

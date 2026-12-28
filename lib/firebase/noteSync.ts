@@ -1,62 +1,91 @@
-import { collection, doc, getDocsFromServer, query, runTransaction, where, writeBatch } from 'firebase/firestore';
+import {
+  collection,
+  doc,
+  getDocsFromServer,
+  query,
+  runTransaction,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
 import { db, auth } from './config';
+import { openNote, sealNote, unlocked, type SealedNote } from '../vault';
 import { Note } from '@/lib/types';
 import { acknowledge, getSyncQueue, matches, Pending } from '@/lib/utils/localStorage';
 
 const assertOwner = (uid: string) => {
-  if (!navigator.onLine || auth.currentUser?.uid !== uid) throw Error('Waiting for sign-in or connection');
+  if (!unlocked(uid) || !navigator.onLine || auth.currentUser?.uid !== uid)
+    throw Error('Waiting for sign-in or connection');
 };
 
-async function upload(item: Pending & {data: Note}) {
+async function upload(item: Pending & { data: Note }) {
   const note = item.data;
-  const ref = doc(db, 'notes', note.id);
+  const ref = doc(db, 'noterNotes', note.id);
   const uid = note.userId;
   assertOwner(uid);
   if (item.create) {
     // Reuse both IDs across crashes. The owner-filtered query also works with
     // older rules which disallow reading a document that does not exist.
-    const existing = await getDocsFromServer(query(collection(db, 'notes'),
-      where('userId', '==', uid), where('id', '==', note.id)));
+    const existing = await getDocsFromServer(
+      query(collection(db, 'noterNotes'), where('userId', '==', uid), where('id', '==', note.id)),
+    );
     if (existing.empty) {
       assertOwner(uid);
       const saved = { ...note, changeId: item.changeId!, revision: 1 };
       const batch = writeBatch(db);
       if (note.tabId !== 'staple') {
-        batch.set(doc(db, 'tabs', note.tabId), { id: note.tabId, name: note.title, icon: '📄',
-          order: 0, isLocked: false, isStaple: false, createdAt: note.createdAt, notebookId: note.notebookId });
+        batch.set(doc(db, 'noterTabs', note.tabId), {
+          id: note.tabId,
+          name: 'Note',
+          icon: '📄',
+          order: 0,
+          isLocked: false,
+          isStaple: false,
+          createdAt: note.createdAt,
+          notebookId: note.notebookId,
+        });
       }
-      batch.set(ref, saved);
+      batch.set(ref, sealNote(saved));
       await batch.commit();
       return { saved, conflict: false };
     }
   }
-  return runTransaction(db, async transaction => {
+  return runTransaction(db, async (transaction) => {
     assertOwner(uid);
     const snapshot = await transaction.get(ref);
     const data = snapshot.data();
     if (!data || data.userId !== uid || data.notebookId !== note.notebookId) {
       throw Error('Original unavailable. Draft retained on this device.');
     }
-    const remote = { ...data, id: ref.id, createdAt: data.createdAt.toDate(),
-      updatedAt: data.updatedAt.toDate(), deletedAt: data.deletedAt?.toDate() ?? null } as Note;
+    const remote = openNote({
+      ...data,
+      id: ref.id,
+      createdAt: data.createdAt.toDate(),
+      updatedAt: data.updatedAt.toDate(),
+      deletedAt: data.deletedAt?.toDate() ?? null,
+    } as SealedNote);
     if (!remote.deletedAt && matches(remote, note)) return { saved: remote, conflict: false };
     if (remote.deletedAt || !matches(item.base, remote)) return { saved: remote, conflict: true };
-    const updates = { title: note.title, content: note.content, contentPlain: note.contentPlain,
-      images: note.images, updatedAt: new Date(), changeId: item.changeId!, revision: (remote.revision || 0) + 1 };
+    const updates = {
+      title: note.title,
+      content: note.content,
+      contentPlain: note.contentPlain,
+      images: note.images,
+      updatedAt: new Date(),
+      changeId: item.changeId!,
+      revision: (remote.revision || 0) + 1,
+    };
     assertOwner(uid);
-    transaction.update(ref, updates);
-    if (note.tabId !== 'staple' && remote.tabId === note.tabId && remote.title !== note.title) {
-      transaction.update(doc(db, 'tabs', note.tabId), { name: note.title });
-    }
+    transaction.set(ref, sealNote({ ...remote, ...updates }));
     return { saved: { ...remote, ...updates }, conflict: false };
   });
 }
 
 async function drain(uid: string) {
+  if (!unlocked(uid)) return;
   const queue = await getSyncQueue(uid);
   for (const item of queue) {
-    if (!navigator.onLine || auth.currentUser?.uid !== uid) break;
-    window.dispatchEvent(new CustomEvent('note-syncing', {detail: {noteId: item.noteId}}));
+    if (!unlocked(uid) || !navigator.onLine || auth.currentUser?.uid !== uid) break;
+    window.dispatchEvent(new CustomEvent('note-syncing', { detail: { noteId: item.noteId } }));
     try {
       const { saved, conflict } = await upload(item);
       const ack = await acknowledge(item, saved, conflict);
@@ -64,15 +93,17 @@ async function drain(uid: string) {
         requested = true;
         continue;
       }
-      if (auth.currentUser?.uid !== uid) break;
+      if (!unlocked(uid) || auth.currentUser?.uid !== uid) break;
       localStorage.setItem('lastSyncTime:' + uid, String(Date.now()));
-      window.dispatchEvent(new CustomEvent('note-synced', { detail: { noteId: saved.id, saved, copy: ack.copy } }));
-      if (ack.copy) window.dispatchEvent(new CustomEvent('note-conflict', {detail: ack.copy}));
+      window.dispatchEvent(
+        new CustomEvent('note-synced', { detail: { noteId: saved.id, saved, copy: ack.copy } }),
+      );
+      if (ack.copy) window.dispatchEvent(new CustomEvent('note-conflict', { detail: ack.copy }));
     } catch (error) {
       // A session change cancels this drain. Leave the original user's item
       // queued without notifying the new account about its contents or status.
-      if (auth.currentUser?.uid !== uid) break;
-      window.dispatchEvent(new CustomEvent('note-sync-error', { detail: {noteId: item.noteId, error} }));
+      if (!unlocked(uid) || auth.currentUser?.uid !== uid) break;
+      window.dispatchEvent(new CustomEvent('note-sync-error', { detail: { noteId: item.noteId, error } }));
     }
   }
 }
@@ -87,12 +118,17 @@ export function syncNow(): Promise<void> {
       requested = false;
       await auth.authStateReady();
       const uid = auth.currentUser?.uid;
-      if (!uid || !navigator.onLine) return;
+      if (!uid || !unlocked(uid) || !navigator.onLine) return;
       if (navigator.locks) await navigator.locks.request('note-sync', () => drain(uid));
       else await drain(uid);
     }
-  })().catch(error => {
-    window.dispatchEvent(new CustomEvent('note-sync-error', {detail: {error}}));
-  }).finally(() => { active = null; });
+  })()
+    .catch((error) => {
+      if (!unlocked(auth.currentUser?.uid || '')) return;
+      window.dispatchEvent(new CustomEvent('note-sync-error', { detail: { error } }));
+    })
+    .finally(() => {
+      active = null;
+    });
   return active;
 }

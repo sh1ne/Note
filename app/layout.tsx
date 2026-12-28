@@ -4,19 +4,22 @@ import Providers from "./providers";
 
 
 export const metadata: Metadata = {
-  title: "Note App",
-  description: "A modern note-taking app for iPhone",
+  title: "Noter",
+  metadataBase: new URL("https://noter.ryankrajniak.com"),
+  alternates: { canonical: "/" },
+  robots: { index: false, follow: false, nocache: true },
+  appleWebApp: { capable: true, title: "Noter", statusBarStyle: "black" },
+  description: "Private notes and checklists across your devices.",
   manifest: "/manifest.json",
   icons: {
     icon: "/favicon.svg",
+    apple: "/icon-180.png",
   },
 };
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  maximumScale: 1,
-  userScalable: false,
   themeColor: "#000000",
 };
 

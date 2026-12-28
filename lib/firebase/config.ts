@@ -3,7 +3,7 @@ import { connectFirestoreEmulator } from 'firebase/firestore';
 import { initializeApp, getApps, FirebaseApp } from 'firebase/app';
 import { getAuth, Auth, setPersistence, browserLocalPersistence } from 'firebase/auth';
 import { getFirestore, Firestore, enableNetwork, disableNetwork } from 'firebase/firestore';
-import { getStorage, FirebaseStorage } from 'firebase/storage';
+
 
 const firebaseConfig = {
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
@@ -17,7 +17,7 @@ const firebaseConfig = {
 let app: FirebaseApp;
 let auth: Auth;
 let db: Firestore;
-let storage: FirebaseStorage;
+
 
 if (typeof window !== 'undefined') {
   if (!getApps().length) {
@@ -32,7 +32,7 @@ if (typeof window !== 'undefined') {
     connectFirestoreEmulator(getFirestore(app), '127.0.0.1', 8080);
   }
   db = getFirestore(app);
-  storage = getStorage(app);
+
   
   // Set auth persistence to keep users logged in (only once)
   if (!(auth as any)._persistenceSet) {
@@ -51,4 +51,4 @@ if (typeof window !== 'undefined') {
   if (!navigator.onLine) refreshNetwork();
 }
 
-export { app, auth, db, storage };
+export { app, auth, db };

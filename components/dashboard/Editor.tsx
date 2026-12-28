@@ -296,7 +296,7 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
                     const { uploadImage } = await import('@/lib/firebase/storage');
                     const imageUrl = await uploadImage(file, user.uid, initialNote.id);
 
-                    // Insert image with selected size
+                    if (editor.isDestroyed) return;
                     if (selectedSize === 'auto') {
                       editor.chain().focus().setImage({ src: imageUrl }).run();
                     } else {
@@ -305,7 +305,7 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
 
                     await saveNote();
                   } catch (error) {
-                    setToast({ message: 'Upload failed. Please retry while online.', type: 'error' });
+                    setToast({ message: 'Could not add the photo. Connect and try a JPEG or PNG under 25 MB.', type: 'error' });
                   } finally {
                     // Clean up file input
                     fileInput.remove();
@@ -319,10 +319,7 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
 
                 // Add to DOM, trigger click, then remove
                 document.body.appendChild(fileInput);
-                // Use setTimeout to ensure element is in DOM before clicking
-                setTimeout(() => {
-                  fileInput.click();
-                }, 0);
+                fileInput.click();
               }}
               disabled={!editor || !user?.uid || !initialNote?.id}
               className="p-2 text-blue-400 hover:text-blue-300 hover:bg-bg-secondary rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
@@ -353,7 +350,7 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
               {showShareMenu && (
                 <div className="absolute right-0 top-full mt-2 bg-bg-secondary border border-bg-primary rounded-lg shadow-lg z-50 min-w-[200px]">
                   <div className="flex items-center justify-between px-4 py-2 border-b border-bg-primary">
-                    <span className="text-xs font-semibold text-text-primary">Share Note</span>
+                    <span className="text-xs font-semibold text-text-primary">Share unencrypted text</span>
                     <button
                       onClick={() => setShowShareMenu(false)}
                       className="text-text-secondary hover:text-text-primary transition-colors"
@@ -390,45 +387,9 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
                 const textToShare = `${note.title || 'Untitled Note'}\n\n${plainText || ''}`;
                       const mailtoLink = `mailto:?subject=${encodeURIComponent(note.title || 'Untitled Note')}&body=${encodeURIComponent(textToShare)}`;
 
-                      // Check if we're on mobile (mailto usually works on mobile)
-                      const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
-
-                      // Try to open mailto link
-                      let mailtoWorked = false;
-
-                      // Method 1: Try window.location (works on mobile, may not work on desktop without email client)
-                      try {
-                        // On mobile, this should work
-                        // On desktop without email client, it will silently fail
-                        window.location.href = mailtoLink;
-                        mailtoWorked = true;
-                        setToast({ message: 'Opening email...', type: 'info' });
-                        setTimeout(() => setToast(null), 2000);
-                      } catch (err) {
-                        // Fall through to clipboard
-                      }
-
-                      // If mailto didn't work (or we're on desktop), offer clipboard as fallback
-                      // Wait a moment to see if mailto actually opened
-                      setTimeout(async () => {
-                        // If on desktop or if mailto might not have worked, offer clipboard
-                        if (!isMobile) {
-                          try {
-                            await navigator.clipboard.writeText(textToShare);
-                            setToast({
-                              message: 'Email client not available. Note copied to clipboard! You can paste it into your email.',
-                              type: 'info'
-                            });
-                            setTimeout(() => setToast(null), 4000);
-                          } catch (clipErr) {
-                            setToast({
-                              message: 'Email client not available. Please copy the note manually.',
-                              type: 'error'
-                            });
-                            setTimeout(() => setToast(null), 3000);
-                          }
-                        }
-                      }, 500);
+                      // Never copy private text as a side effect of opening an email draft.
+                      window.location.href = mailtoLink;
+                      setToast({message:'If no mail app opens, choose Copy to Clipboard.',type:'info'});
                     }}
                     className="w-full text-left px-4 py-2 text-sm text-text-primary hover:bg-bg-primary transition-colors"
                   >
@@ -458,20 +419,8 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
                     if (err.name === 'AbortError') {
                             // User cancelled native share dialog - no action needed, menu already closed
                             // The native dialog has its own close/cancel button
-                          } else if (err.name === 'NotAllowedError' || err.name === 'TypeError') {
-                            // Share not supported or failed, fallback to clipboard
-                            const textToShare = `${note.title || 'Untitled Note'}\n\n${plainText || ''}`;
-                try {
-                  await navigator.clipboard.writeText(textToShare);
-                              setToast({ message: 'Share not available. Copied to clipboard instead!', type: 'info' });
-                              setTimeout(() => setToast(null), 3000);
-                            } catch (clipErr) {
-                              setToast({ message: 'Share failed. Please try copying manually.', type: 'error' });
-                              setTimeout(() => setToast(null), 3000);
-                            }
                           } else {
-                            setToast({ message: 'Failed to share. Please try again.', type: 'error' });
-                            setTimeout(() => setToast(null), 3000);
+                            setToast({message:'Sharing was unavailable. Choose Copy to Clipboard if needed.',type:'error'});
                           }
                 }
               }}
@@ -489,7 +438,7 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
                       const url = URL.createObjectURL(blob);
                       const a = document.createElement('a');
                       a.href = url;
-                      a.download = `${(note.title || 'Untitled Note').replace(/[^a-z0-9]/gi, '_')}.txt`;
+                      a.download = 'Noter-export.txt';
                       document.body.appendChild(a);
                       a.click();
                       document.body.removeChild(a);
@@ -538,7 +487,7 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
       <ConfirmDialog
         isOpen={showDeleteConfirm}
         title="Delete Note"
-        message={`Are you sure you want to delete "${note?.title || 'this note'}"? This action cannot be undone.`}
+        message={`Are you sure you want to delete "${note?.title || 'this note'}"? You can restore the note from Trash.`}
         onConfirm={handleDeleteConfirm}
         onCancel={() => setShowDeleteConfirm(false)}
         confirmText="Delete"

@@ -2,53 +2,71 @@
 
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
-import { preservePreviousVersion } from '@/lib/utils/localStorage';
 import { auth } from '@/lib/firebase/config';
-import { getAuthState, saveAuthState, clearAuthState } from '@/lib/utils/authState';
+import { lock, unlocked } from '@/lib/vault';
+import Unlock from '@/components/common/Unlock';
 
 type Identity = { uid: string; email: string | null };
-const AuthContext = createContext<{user: Identity | null; loading: boolean}>({ user: null, loading: true });
+const AuthContext = createContext<{ user: Identity | null; loading: boolean }>({
+  user: null,
+  loading: true,
+});
 export const useAuth = () => useContext(AuthContext);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<Identity | null>(null);
-  const [storageError, setStorageError] = useState(false);
-  const [loading, setLoading] = useState(true);
-  useEffect(() => {
-    let generation = 0;
-    const resolve = async (identity: Identity | null) => {
-      const ticket = ++generation;
-      if (identity) {
-        await saveAuthState(identity.uid, identity.email || '');
-      } else if (!navigator.onLine) {
-        // Offline identity only unlocks this device's cache. Uploads require Firebase.
-        const cached = await getAuthState();
-        if (cached) identity = { uid: cached.userId, email: cached.email };
-      } else {
-        await clearAuthState();
-      }
-      if (identity && ticket === generation) {
-        try { await preservePreviousVersion(identity.uid); }
-        catch { if (ticket === generation) setStorageError(true); return; }
-      }
-      if (ticket === generation) {
+  const [user, setUser] = useState<Identity | null>();
+  const [isOpen, setOpen] = useState(false);
+  useEffect(
+    () =>
+      onAuthStateChanged(auth, (identity) => {
+        if (!identity || !unlocked(identity.uid)) {
+          lock();
+          setOpen(false);
+        }
         setUser(identity);
-        setLoading(false);
-      }
+      }),
+    [],
+  );
+  useEffect(() => {
+    if (!isOpen || !user) return;
+    let last = Date.now();
+    const close = () => {
+      lock();
+      setOpen(false);
     };
-    const stop = onAuthStateChanged(auth, resolve);
-    const reconnect = () => auth.authStateReady().then(() => resolve(auth.currentUser));
-    window.addEventListener('online', reconnect);
-    if (!navigator.onLine) void resolve(auth.currentUser);
+    const check = () => {
+      if (Date.now() - last >= 300000) close();
+    };
+    const active = () => {
+      check();
+      last = Date.now();
+    };
+    const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('noter-lock') : null;
+    if (channel) channel.onmessage = close;
+    const manual = () => {
+      channel?.postMessage('lock');
+      close();
+    };
+    const events = ['keydown', 'pointerdown', 'input', 'scroll', 'touchstart'];
+    events.forEach((name) => window.addEventListener(name, active, true));
+    window.addEventListener('noter-lock', manual);
+    window.addEventListener('pageshow', check);
+    document.addEventListener('visibilitychange', check);
+    const interval = setInterval(check, 5000);
     return () => {
-      generation++;
-      stop();
-      window.removeEventListener('online', reconnect);
+      clearInterval(interval);
+      events.forEach((name) => window.removeEventListener(name, active, true));
+      window.removeEventListener('noter-lock', manual);
+      window.removeEventListener('pageshow', check);
+      document.removeEventListener('visibilitychange', check);
+      channel?.close();
     };
-  }, []);
-  if (storageError) return <div className="p-6" role="alert">
-    Could not protect existing drafts. Check free space and browser storage permissions, then reload.
-    Keep this site's data intact.
-  </div>;
-  return <AuthContext.Provider value={{ user, loading }}>{children}</AuthContext.Provider>;
+  }, [isOpen, user]);
+  if (user && !isOpen && location.pathname !== '/login' && location.pathname !== '/signup')
+    return <Unlock key={user.uid} uid={user.uid} complete={() => setOpen(true)} />;
+  return (
+    <AuthContext.Provider value={{ user: isOpen ? (user ?? null) : null, loading: user === undefined }}>
+      {children}
+    </AuthContext.Provider>
+  );
 }

@@ -28,11 +28,17 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   useEffect(() => {
     const ticket = ++generation.current;
+    const size=localStorage.getItem('fontSize');
+    if (size && ['small','medium','large'].includes(size)) document.body.setAttribute('data-font-size',size);
     const saved = localStorage.getItem(key) || localStorage.getItem('theme');
     setThemeState(valid(saved) ? saved : 'dark');
     if (!uid || !navigator.onLine || auth.currentUser?.uid !== uid) return;
     const current = () => ticket === generation.current && auth.currentUser?.uid === uid;
     void getUserPreferences(uid).then(prefs => {
+      if (current() && prefs?.fontSize && ['small','medium','large'].includes(prefs.fontSize)) {
+        localStorage.setItem('fontSize',prefs.fontSize);
+        document.body.setAttribute('data-font-size',prefs.fontSize);
+      }
       if (current() && valid(prefs?.theme)) {
         setThemeState(prefs.theme);
         localStorage.setItem(key, prefs.theme);

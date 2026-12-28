@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src blob:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Noter • Backup reader</title>
+<style>
+*{box-sizing:border-box}body{background:#10151b;color:#ecfff6;font:16px/1.5 system-ui;margin:40px auto;max-width:760px;padding:0 22px}
+h1,h2,h3{line-height:1.18;overflow-wrap:anywhere} h2{margin-top:40px;color:#a0f1ce}p{color:#c3ccd6}
+label,input{display:block;width:100%;margin:7px 0 18px}input,button{border-radius:9px;border:1px solid #4c5962;padding:12px;color:inherit;background:#19212c;font:inherit}button{font-weight:600;cursor:pointer;background:#a0f1ce;color:#10151b}
+article{background:#19212c;border-radius:12px;padding:6px 18px;margin:14px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}img{max-width:100%;display:block;margin:12px 0}strong{color:#a0f1ce;letter-spacing:.12em;font-size:13px}#status{color:#f8d282}#lock{float:right}
+</style></head>
+<body>
+<button id="lock" hidden>Lock</button><strong>NOTER</strong>
+<h1>Read an encrypted backup</h1>
+<p>Use your backup passphrase to view the saved text and pictures on this device. No upload or sign-in is needed. This viewer leaves your online notes unchanged.</p>
+<form id="reader">
+<label>Noter JSON backup<input id="backup" type="file" accept=".json,application/json" required></label>
+<label>Passphrase<input id="phrase" type="password" required autocomplete="off"></label>
+<button id="read" type="submit">Open backup</button>
+</form>
+<p id="status" role="status"></p><main id="notes"></main>
+<script>
+'use strict';
+const el=id=>document.getElementById(id);
+function element(parent,tag,text){
+  const node=document.createElement(tag);node.textContent=text;parent.appendChild(node);return node;
+}
+const urls=[];
+function clearNotes(){
+  el('notes').replaceChildren();urls.splice(0).forEach(url=>URL.revokeObjectURL(url));
+}
+el('lock').onclick=()=>{clearNotes();location.reload()};
+addEventListener('pagehide',clearNotes);
+const bytes=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+el('reader').onsubmit=async event=>{
+  event.preventDefault();
+  const phrase=el('phrase').value;el('phrase').value='';el('read').disabled=true;
+  clearNotes();el('status').textContent='Opening…';
+  try{
+    const file=JSON.parse(await el('backup').files[0].text());
+    if(file.format!=='noter-1'||file.header.version!==1)throw Error();
+    const enc=new TextEncoder();
+    const material=await crypto.subtle.importKey('raw',enc.encode(phrase),'PBKDF2',false,['deriveKey']);
+    const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt:bytes(file.header.salt),hash:'SHA-256',iterations:600000},
+      material,{name:'AES-GCM',length:256},false,['decrypt']);
+    const unlock=(box,label)=>{
+      const [nonce,cipher]=box.split('.');
+      return crypto.subtle.decrypt({name:'AES-GCM',iv:bytes(nonce),additionalData:enc.encode('noter:v1:'+file.uid+':'+label)},key,bytes(cipher));
+    };
+    const saved=JSON.parse(new TextDecoder().decode(await unlock(file.box,'export')));
+    let count=0;
+    for(const book of saved.notebooks){
+      element(el('notes'),'h2',book.name);
+      for(const note of book.notes){
+        count++;
+        const block=element(el('notes'),'article','');
+        element(block,'h3',note.title);
+        element(block,'pre',note.contentPlain);
+        for(const src of note.images){
+          const id=src.slice('noter-photo:'.length);
+          if(!saved.pictures[id]){element(block,'p','Picture missing from backup');continue}
+          const blob=new Blob([await unlock(saved.pictures[id],'photo:'+id)],{type:'image/jpeg'});
+          const url=URL.createObjectURL(blob);urls.push(url);
+          const picture=element(block,'img','');picture.alt='Note picture';picture.src=url;
+        }
+      }
+    }
+    el('reader').hidden=true;el('lock').hidden=false;
+    el('status').textContent=count+' notes · '+urls.length+' pictures · '+saved.pending.length+' pending edits at export. Locks in five minutes.';
+    setTimeout(()=>el('lock').click(),300000);
+  }catch{
+    clearNotes();el('status').textContent='Could not open the backup. Check the file and passphrase.';
+  }finally{el('read').disabled=false}
+};
+</script></body></html>

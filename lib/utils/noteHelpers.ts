@@ -11,7 +11,7 @@ export function findNoteTab(note: Note, tabs: Tab[]) {
 }
 
 export function notePath(book: string, note: Note) {
-  const slug = createSlug(note.title) || 'note';
+  const slug = note.tabId === 'staple' ? createSlug(note.title) : 'entry';
   return '/' + book + '/' + (slug === 'more' ? 'note' : slug) +
     (note.tabId === 'staple' ? '' : '?id=' + encodeURIComponent(note.id));
 }

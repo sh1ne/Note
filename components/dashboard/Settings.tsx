@@ -2,6 +2,7 @@
 
 import { navigate as router } from '@/lib/navigation';
 import { syncNow } from '@/lib/firebase/noteSync';
+import { unlocked } from '@/lib/vault';
 import { useBook } from './Book';
 import { useAuth } from '@/contexts/AuthContext';
 import { logOut } from '@/lib/firebase/auth';
@@ -12,7 +13,7 @@ import { useEffect, useState } from 'react';
 
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import Toast from '@/components/common/Toast';
-import { createSlug } from '@/lib/utils/slug';
+
 import BottomNav from '@/components/layout/BottomNav';
 import { useTabs } from '@/hooks/useTabs';
 import { useTabNavigation } from '@/hooks/useTabNavigation';
@@ -49,7 +50,7 @@ function StorageUsageDisplay({ userId }: { userId: string }) {
         estimatedSize: estimatedMB,
       });
     } catch (error) {
-      console.error('Error calculating storage:', error);
+      if (unlocked(userId)) console.error('Error calculating storage:', error);
     }
   };
 
@@ -251,7 +252,7 @@ export default function MorePage() {
         const queue = await getSyncQueue(user.uid);
         setPendingSyncCount(queue.length);
       } catch (error) {
-        console.error('Error checking sync queue:', error);
+        if (unlocked(user.uid)) console.error('Error checking sync queue:', error);
       }
     };
 
@@ -340,13 +341,13 @@ export default function MorePage() {
           const regularNotes = notes.filter((n) => n && n.tabId !== 'staple' && !n.deletedAt);
           counts[notebook.id] = regularNotes.length;
         } catch (error) {
-          console.error(`Error loading notes for notebook ${notebook.id}:`, error);
+          if (unlocked(user.uid)) console.error(`Error loading notes for notebook ${notebook.id}:`, error);
           counts[notebook.id] = 0;
         }
       }
       setNotebookNoteCounts(counts);
     } catch (error) {
-      console.error('Error loading notebooks:', error);
+      if (unlocked(user.uid)) console.error('Error loading notebooks:', error);
     }
   };
 
@@ -366,10 +367,6 @@ export default function MorePage() {
                       updatedAt: new Date(),
                       isDefault: false,
                     });
-
-                    // Get the new notebook to get its slug
-      const newNotebook = await getNotebookBySlug(user.uid, createSlug(notebookNameInput.trim()));
-                    const newNotebookSlug = newNotebook?.slug || '';
 
                     // Create default tabs for new notebook
                     const STAPLE_NOTES = [
@@ -505,6 +502,8 @@ export default function MorePage() {
         <div className="bg-bg-secondary rounded-lg p-4">
           <div className="flex items-center justify-between mb-3">
             <h2 className="text-lg font-semibold">Account</h2>
+            <button className="underline text-sm my-2" onClick={()=>window.dispatchEvent(new Event('noter-lock'))}>Lock now</button>
+            <p className="text-xs text-text-secondary mb-3">Locks after five minutes of inactivity.</p>
             <div className="flex items-center gap-2">
               <span className="text-sm text-text-secondary">{user?.email || 'Not logged in'}</span>
               <button
@@ -552,6 +551,7 @@ export default function MorePage() {
                     }
                     // Apply font size to content areas only, not root to prevent layout scaling
                     document.body.setAttribute('data-font-size', size);
+                    localStorage.setItem('fontSize', size);
                     // Save to Firestore
                     if (user) {
                       try {
@@ -579,7 +579,7 @@ export default function MorePage() {
           </div>
           <div className="flex items-center justify-between">
             <span className="text-sm text-text-secondary">Version</span>
-            <span className="text-sm text-text-secondary">v0.1.0</span>
+            <span className="text-sm text-text-secondary">v1.0.0</span>
           </div>
         </div>
 
@@ -611,8 +611,8 @@ export default function MorePage() {
                       : 'bg-bg-secondary hover:bg-bg-secondary/80 border border-transparent'
                   }`}
                 >
-                  <div className="flex items-center justify-between">
-                    <div className="flex-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex-1 min-w-32 break-words">
                       <a
                         onClick={e => { e.preventDefault(); router.push('/' + notebook.slug); }}
                         href={`/${notebook.slug}`}
@@ -777,14 +777,14 @@ export default function MorePage() {
           </div>
         </div>
 
-         {/* Export All Data */}
+         {/* Encrypted backup */}
         <div className="bg-bg-secondary rounded-lg p-4">
           <div className="flex items-center justify-between mb-3">
-             <h2 className="text-lg font-semibold">Export All Data</h2>
+             <h2 className="text-lg font-semibold">Encrypted backup</h2>
            </div>
            <div className="flex items-center justify-between">
              <p className="text-xs text-text-secondary">
-               Export notes as JSON, including pending edits and any recovery snapshot on this device. Offline exports contain only cached notebooks. Images are linked.
+               Encrypted JSON includes current notes, pending edits and available pictures. Offline backups cover this device’s cache. Keep the passphrase separately.
              </p>
             <button
               onClick={async () => {
@@ -795,11 +795,10 @@ export default function MorePage() {
                    const { getNotes } = await import('@/lib/firebase/firestore');
 
                    const notebooks = await getNotebooks(user.uid);
-                   const { getAllBackups, getSyncQueue } = await import('@/lib/utils/localStorage');
-                   const recovery = (await getAllBackups()).find(b => b.data?.migration === 1 && b.data.userId === user.uid);
+                   const { getSyncQueue } = await import('@/lib/utils/localStorage');
+
                    const exportData = {
-                     version: '0.2.0',
-                     recovery: recovery?.data,
+                     version: '1.0',
                      pending: await getSyncQueue(user.uid),
                      exportDate: new Date().toISOString(),
                      userId: user.uid,
@@ -816,15 +815,16 @@ export default function MorePage() {
                      ),
                    };
 
-                   const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
+                   const { backup } = await import('@/lib/firebase/storage');
+                   const blob = new Blob([JSON.stringify(await backup(exportData))], { type: 'application/json' });
                    const url = URL.createObjectURL(blob);
                    const a = document.createElement('a');
                    a.href = url;
-                   a.download = `note-app-backup-${new Date().toISOString().split('T')[0]}.json`;
+                   a.download = `noter-backup-${new Date().toISOString().split('T')[0]}.json`;
                    document.body.appendChild(a);
                    a.click();
                    document.body.removeChild(a);
-                   URL.revokeObjectURL(url);
+                   setTimeout(()=>URL.revokeObjectURL(url), 30000);
                 } catch (error) {
                    console.error('Error exporting data:', error);
                    alert('Failed to export data. Please try again.');
@@ -835,13 +835,14 @@ export default function MorePage() {
                Download Backup
             </button>
           </div>
+          <a download="Noter-Backup-Reader.html" href="/recover.html" className="inline-block underline text-xs mt-3">Download offline backup reader</a>
         </div>
 
          {/* Trash/Deleted Notes */}
         <div className="bg-bg-secondary rounded-lg p-4">
           <h2 className="text-lg font-semibold mb-3">Trash</h2>
             <div className="flex items-center justify-between">
-            <span className="text-xs text-text-secondary">Notes deleted in the last 30 days</span>
+            <span className="text-xs text-text-secondary">Notes you moved to Trash</span>
                   <button
               onClick={async () => {
                 try {
@@ -877,6 +878,10 @@ export default function MorePage() {
                  const { getSyncQueue } = await import('@/lib/utils/localStorage');
                  if (!navigator.onLine || (await getSyncQueue(user.uid)).length) {
                    alert('Finish syncing your notes before using cleanup.');
+                   return;
+                 }
+                 if (!notebooks.length) {
+                   alert('Wait for your notebook list to load.');
                    return;
                  }
                  const confirmed = window.confirm('Permanently delete your notes in ALL notebooks, including Trash? This cannot be undone.');
