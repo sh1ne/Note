@@ -22,3 +22,17 @@ The shell harness personalizes only a temporary copy of the rules for a fixed de
 - Run `npm audit --omit=dev` for a production dependency check.
 
 These tests use Chromium and a phone-sized touch profile. They do not validate physical iOS, live Firebase permissions, production billing limits, actual DNS, email delivery or the native iOS share sheet. Use the [release checklist](../RELEASE.md) for those checks.
+
+## Cloudflare Pages
+
+Use the same demo settings in an isolated checkout. Export them into the shell and run the full suite against the static build. Set `PAGES_TEST_BIN` to the path to a local Wrangler 4 executable.
+
+```bash
+set -a
+source .env.local
+set +a
+NOTER_LOCAL_TEST=1 npm run build:cloudflare
+PAGES_TEST_BIN="$(command -v wrangler)" bash tests/emulators.sh
+```
+
+The test harness serves a temporary copy of the export, enabling loopback connections only in that copy. It checks the Cloudflare response header before the tests. Never publish an emulator build.

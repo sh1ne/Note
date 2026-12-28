@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build --webpack",
+    "build:cloudflare": "node scripts/cloudflare.mjs",
     "start": "next start",
     "check": "tsc --noEmit"
   },

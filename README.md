@@ -2,7 +2,7 @@
 
 [noter.ryankrajniak.com](https://noter.ryankrajniak.com/) · [Open Now](https://noter.ryankrajniak.com/base/now) · [Release checklist](RELEASE.md) · [Local tests](tests/README.md)
 
-A personal notebook for iPhone and desktop with offline edits, checklists, photos, encrypted backups and two-way sync. The custom address is attached to Production on the existing Vercel project. The original Vercel address remains available. Verify Cloudflare DNS, HTTPS and the Firebase owner rules using the [release checklist](RELEASE.md) before using personal data.
+A personal notebook for iPhone and desktop with offline edits, checklists, photos, encrypted backups and two-way sync. The hosting target is Cloudflare Pages. Firebase Authentication and Firestore handle login and storage. See the [cutover checklist](RELEASE.md#hosting-and-metadata) for the production switch and verification. Keep private data out until the owner rules have been checked.
 
 ## Using Noter
 
@@ -31,7 +31,15 @@ Version 1 uses separate Firestore collections and a separate IndexedDB cache. It
 
 Use Node 22 or 24 and npm. Run `npm ci`, `npm run check` and `npm run build`. Use `npm start` for production service-worker tests. See [tests/README.md](tests/README.md) for the emulator setup. Keep production accounts and test builds separate.
 
-Use the existing Firebase web app configuration in the Vercel project. The public browser configuration uses these variable names.
+## Cloudflare Pages
+
+Connect this repository to Pages using Git integration. Choose `main`, framework **None**, build command `npm run build:cloudflare` and output directory `out`. Leave the root directory as-is. Use Node 22 or 24. The resulting static app needs no server functions.
+
+Set the production build variable `NOTER_FIREBASE_WEB` to the existing Firebase web app configuration as one JSON object. Required fields are `apiKey`, `authDomain`, `projectId`, `storageBucket`, `messagingSenderId` and `appId`. Supply only the web client configuration. Never use a service account file. These six public fields are compiled into the browser bundle. Keep them out of repository history. For untrusted preview builds, use a separate test project or disable previews.
+
+The export preserves the Home Screen path, login, encrypted backup reader and service worker. Pages serves the client shell on direct notebook bookmarks. The build copies response policies from [cloudflare/_headers](cloudflare/_headers). The standard Node build remains available during migration.
+
+For a local build, the same browser settings can be exported individually in the shell.
 
 ```text
 NEXT_PUBLIC_FIREBASE_API_KEY

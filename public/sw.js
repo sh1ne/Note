@@ -31,7 +31,19 @@ self.addEventListener('fetch', event => {
   const request = event.request;
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== location.origin) return;
-  if (request.mode === 'navigate' && !['/login', '/signup'].includes(url.pathname)) {
+  if (url.pathname === '/recover.html' || url.pathname === '/recover') {
+    // Pages canonicalizes /recover.html to /recover. A cached redirected
+    // response cannot be replayed directly to a navigation or download.
+    event.respondWith((async () => {
+      const saved = await (await caches.open(name)).match('/recover.html', { ignoreVary: true });
+      if (!saved) return fetch(request);
+      if (!saved.redirected) return saved;
+      const headers = new Headers(saved.headers);
+      headers.delete('content-encoding');
+      headers.delete('content-length');
+      return new Response(saved.body, { headers });
+    })());
+  } else if (request.mode === 'navigate' && !['/login', '/signup'].includes(url.pathname)) {
     event.respondWith((async () => {
       try {
         return await fetch(request);
@@ -39,7 +51,7 @@ self.addEventListener('fetch', event => {
         return (await (await caches.open(name)).match('/', {ignoreVary: true})) || Response.error();
       }
     })());
-  } else if (url.pathname.startsWith('/_next/static/') || ['/manifest.json', '/favicon.svg', '/icon-180.png', '/icon-192.png', '/icon-512.png', '/recover.html'].includes(url.pathname)) {
+  } else if (url.pathname.startsWith('/_next/static/') || ['/manifest.json', '/favicon.svg', '/icon-180.png', '/icon-192.png', '/icon-512.png'].includes(url.pathname)) {
     event.respondWith((async () => {
       const cache = await caches.open(name);
       const hit = await cache.match(request, {ignoreVary: true});

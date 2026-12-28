@@ -1,0 +1,9 @@
+/*
+  Cache-Control: private, no-store
+  X-Content-Type-Options: nosniff
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' https://apis.google.com; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; frame-src https://*.firebaseapp.com; connect-src 'self' https://*.googleapis.com https://*.firebaseapp.com; form-action 'self'; worker-src 'self' blob:
+  Referrer-Policy: no-referrer
+  X-Frame-Options: DENY
+  X-Robots-Tag: noindex, nofollow, noarchive
+  Permissions-Policy: geolocation=(), microphone=(), payment=(), usb=()
+  X-Noter-Host: cloudflare-pages
