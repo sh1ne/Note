@@ -18,11 +18,11 @@ The live site is [Noter](https://noter.ryankrajniak.com/) with [Now](https://not
 
 - [x] Verify the owner account in Authentication → Users. Use its Firebase UID privately and keep email/password sign-in enabled.
 - [x] Verify `noter.ryankrajniak.com` is already under Authentication → Settings → Authorized domains.
-- [ ] Disable end-user account creation and deletion under Authentication → Settings → User actions. Preserve email enumeration protection.
+- [x] Disable end-user account creation and deletion under Authentication → Settings → User actions. Reload and confirm both are off and email enumeration protection remains on.
 - [x] Back up the deployed rules privately and review the legacy collections. Preserve unrelated applications when working with a shared project.
-- [ ] In a private copy of [firestore.rules](firestore.rules), replace the empty string in `owner()` with the single owner UID in quotes. Publish in Firestore Database → Rules. Never publish the blank template over a configured database.
-- [x] In the Rules Playground, check a draft read of `noterKeys/<owner UID>` with no user, a different UID and the owner. Observed deny, deny and allow respectively.
-- [ ] Verify the active rules after publishing, then check that the owner can set up or unlock the notebook.
+- [x] Publish the private, single-owner version of [firestore.rules](firestore.rules) to the default database. Reload and compare the active rules with the tested version. Keep the UID out of Git. Never deploy the blank template over the active rules.
+- [x] In Rules Playground, repeat the unlock checks against the published rules. Reads of `noterKeys/<owner UID>` were denied for a guest and a different UID, and allowed for the owner. The reserved `noterSafety/blocked` path was denied even for the owner.
+- [ ] On the live site, confirm that the owner can set up or unlock the notebook, save a disposable note with a picture and retrieve both after a fresh sign-in.
 - [ ] If a previous dedicated Storage bucket exists, review and apply the [legacy bucket rules](storage.rules) and revoke old photo download tokens. No new bucket is needed.
 - [ ] Review administrator access and enable strong authentication for the hosting and Google accounts.
 
