@@ -26,9 +26,10 @@ The target is [Noter](https://noter.ryankrajniak.com/) with [Now](https://noter.
 
 ## Hosting and metadata
 
-- [ ] Check the deployment on Vercel comes from main and is Ready. Keep existing project environment variables and the original Vercel deployment address.
-- [ ] In Settings → Domains, attach `noter.ryankrajniak.com` to Production. Copy the exact CNAME target shown there.
-- [ ] In Cloudflare DNS, use CNAME, name `noter`, target from Vercel, DNS only, TTL Auto. Preserve other records and redirects. Add verification TXT only if requested.
+- [x] Confirm Vercel built the app from main and reported Ready. Preserve the original Vercel address.
+- [x] Attach `noter.ryankrajniak.com` to Production. Verify both addresses point to the same deployment without a redirect.
+- [ ] In Cloudflare DNS, add a CNAME named `noter` with the project-specific target shown in Vercel → Settings → Domains. Select DNS only and TTL Auto. Preserve other records, nameservers and redirects.
+- [ ] Check that DNS resolves and Vercel reports Valid Configuration. The project domain can show as verified before DNS is ready.
 - [ ] Verify valid configuration, HTTPS, hostname retention, manifest and shortcut route. Confirm existing services remain unaffected.
 - [ ] Update the GitHub About website to the custom domain and check its description. This is a repository setting separate from the README.
 

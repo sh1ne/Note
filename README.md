@@ -2,7 +2,7 @@
 
 [noter.ryankrajniak.com](https://noter.ryankrajniak.com/) · [Open Now](https://noter.ryankrajniak.com/base/now) · [Release checklist](RELEASE.md) · [Local tests](tests/README.md)
 
-A personal notebook for iPhone and desktop with offline edits, checklists, photos, encrypted backups and two-way sync. The custom address requires the Vercel domain and DNS setup in the [release checklist](RELEASE.md). The existing Vercel project remains the deployment target.
+A personal notebook for iPhone and desktop with offline edits, checklists, photos, encrypted backups and two-way sync. The custom address is attached to Production on the existing Vercel project. The original Vercel address remains available. Verify Cloudflare DNS, HTTPS and the Firebase owner rules using the [release checklist](RELEASE.md) before using personal data.
 
 ## Using Noter
 
