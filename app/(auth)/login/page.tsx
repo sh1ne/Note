@@ -1,42 +1,67 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 
+import { auth } from '@/lib/firebase/config';
 import { signIn } from '@/lib/firebase/auth';
 
+function continueToNotebook() {
+  const next = new URLSearchParams(location.search).get('returnTo');
+  const destination =
+    next && /^\/[a-z0-9-]+\/[a-z0-9-]+(\?id=[a-zA-Z0-9_-]+)?$/.test(next) ? next : '/notebook';
+  location.replace(destination);
+}
 
 export default function LoginPage() {
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const [checking, setChecking] = useState(true);
+  useEffect(() => {
+    let live = true;
+    void auth.authStateReady().then(
+      () => {
+        if (!live) return;
+        if (auth.currentUser) continueToNotebook();
+        else setChecking(false);
+      },
+      () => {
+        if (live) setChecking(false);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
+
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
+  if (checking) return <div className="p-6">Checking sign-in…</div>;
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setError('');
     setLoading(true);
 
     try {
-      await signIn(email, password);
-      const next = new URLSearchParams(location.search).get('returnTo');
-      const destination = next && /^\/[a-z0-9-]+\/[a-z0-9-]+(\?id=[a-zA-Z0-9_-]+)?$/.test(next)
-        ? next : '/notebook';
-      location.replace(destination);
+      // Read native autofill values even if Safari never dispatched a change event.
+      const fields = new FormData(e.currentTarget);
+      await signIn(String(fields.get('email')), String(fields.get('password')));
+      continueToNotebook();
     } catch (err: any) {
-      setError(navigator.onLine ? 'Unable to sign in. Check your email and password.' : 'Connect to sign in.');
+      setError(
+        navigator.onLine ? 'Unable to sign in. Check your email and password.' : 'Connect to sign in.',
+      );
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-black text-white p-4">
+    <div className="min-h-dvh flex items-center justify-center bg-black text-white p-4">
       <div className="w-full max-w-md">
-        <img src="/icon-192.png" alt="" width="64" height="64" className="rounded-xl mx-auto mb-4"/>
+        <img src="/icon-192.png" alt="" width="64" height="64" className="rounded-xl mx-auto mb-4" />
         <h1 className="text-3xl font-bold mb-8 text-center">Noter</h1>
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form method="post" id="noter-sign-in" onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label htmlFor="email" className="block mb-2">
               Email
@@ -44,8 +69,7 @@ export default function LoginPage() {
             <input
               id="email"
               type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              name="email"
               required
               autoComplete="username"
               className="w-full px-4 py-2 bg-gray-900 border border-gray-700 rounded text-white"
@@ -59,8 +83,8 @@ export default function LoginPage() {
               <input
                 id="password"
                 type={showPassword ? 'text' : 'password'}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                name="password"
+                enterKeyHint="go"
                 required
                 autoComplete="current-password"
                 className="w-full px-4 py-2 bg-gray-900 border border-gray-700 rounded text-white pr-10"
@@ -89,4 +113,3 @@ export default function LoginPage() {
     </div>
   );
 }
-

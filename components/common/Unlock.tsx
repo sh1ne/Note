@@ -24,7 +24,7 @@ export default function Unlock({ uid, complete }: { uid: string; complete: () =>
         return;
       }
       // A broad catch-all rule would also allow reading this reserved, empty path.
-      await getDocFromServer(doc(db, 'noterSafety', 'blocked')).then(
+      const safety = getDocFromServer(doc(db, 'noterSafety', 'blocked')).then(
         () => {
           throw Error('Access rules are too broad. Check the Firebase setup guide.');
         },
@@ -32,7 +32,7 @@ export default function Unlock({ uid, complete }: { uid: string; complete: () =>
           if (err.code !== 'permission-denied') throw err;
         },
       );
-      const snapshot = await getDocFromServer(doc(db, 'noterKeys', uid));
+      const [snapshot] = await Promise.all([getDocFromServer(doc(db, 'noterKeys', uid)), safety]);
       if (!live) return;
       if (!snapshot.exists() && saved)
         throw Error('Missing online key information. Keep the local copy and check Firebase.');
@@ -40,17 +40,26 @@ export default function Unlock({ uid, complete }: { uid: string; complete: () =>
         throw Error('The key information changed. Keep existing backups.');
       setHeader(snapshot.exists() ? (snapshot.data() as Header) : null);
     }
-    void check().catch((err) => {
-      if (live)
-        setError(
-          err.code
-            ? err.code === 'permission-denied'
-              ? 'This account is not enabled. Check the owner UID and published Firestore rules.'
-              : 'Cannot reach Firebase. Check the connection or reopen in Airplane Mode.'
-            : err.message,
-        );
-    });
+    const timeout = setTimeout(() => {
+      if (live) setError('Still waiting for Firebase. Check your connection and retry.');
+    }, 8500);
+    void check()
+      .then(() => {
+        if (live) setError('');
+      })
+      .catch((err) => {
+        if (live)
+          setError(
+            err.code
+              ? err.code === 'permission-denied'
+                ? 'This account is not enabled. Check the owner UID and published Firestore rules.'
+                : 'Cannot reach Firebase. Check the connection or reopen in Airplane Mode.'
+              : err.message,
+          );
+      })
+      .finally(() => clearTimeout(timeout));
     return () => {
+      clearTimeout(timeout);
       live = false;
     };
   }, [uid, cache, attempt]);
@@ -93,7 +102,7 @@ export default function Unlock({ uid, complete }: { uid: string; complete: () =>
 
   const creating = header === null;
   return (
-    <main className="min-h-screen bg-black text-white flex items-center justify-center p-6">
+    <main className="min-h-dvh bg-black text-white flex items-center justify-center p-6">
       <div className="w-full max-w-sm space-y-5">
         <img src="/icon-192.png" width="58" height="58" alt="" className="rounded-xl" />
         <h1 className="text-3xl font-bold">{creating ? 'Protect your notes' : 'Unlock Noter'}</h1>
@@ -106,20 +115,32 @@ export default function Unlock({ uid, complete }: { uid: string; complete: () =>
             </button>
           )
         ) : (
-          <form className="space-y-4" onSubmit={submit}>
+          <form className="space-y-4" onSubmit={submit} method="post" id="noter-unlock">
+            {/* A separate, non-email identity keeps this entry distinct from Firebase sign-in. */}
+            <input
+              className="sr-only"
+              aria-hidden="true"
+              tabIndex={-1}
+              name="username"
+              readOnly
+              autoComplete="username"
+              value="Noter unlock"
+            />
             <p className="text-sm text-gray-300">
               {creating
                 ? 'Choose a unique passphrase of at least 16 characters, separate from your sign-in password. Save it in your password manager. It cannot be reset or recovered. You’ll need it on each device.'
-                : 'Enter your private passphrase to open this notebook.'}
+                : 'Signed in. Unlock with your passphrase.'}
             </p>
             <label className="block">
               Passphrase
               <input
                 name="phrase"
                 type="password"
-                autoComplete="off"
+                autoComplete={creating ? 'new-password' : 'current-password'}
+                autoCapitalize="none"
+                spellCheck={false}
+                enterKeyHint={creating ? 'next' : 'go'}
                 required
-                autoFocus
                 className="mt-2 w-full bg-gray-900 border border-gray-600 rounded-lg p-3"
               />
             </label>
@@ -129,7 +150,8 @@ export default function Unlock({ uid, complete }: { uid: string; complete: () =>
                 <input
                   name="confirm"
                   type="password"
-                  autoComplete="off"
+                  autoComplete="new-password"
+                  enterKeyHint="go"
                   required
                   className="mt-2 w-full bg-gray-900 border border-gray-600 rounded-lg p-3"
                 />

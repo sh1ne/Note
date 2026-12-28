@@ -74,12 +74,13 @@ export async function pictureURL(id: string) {
   return URL.createObjectURL(new Blob([Uint8Array.from(bytes)], { type: 'image/jpeg' }));
 }
 
-export async function backup(data: { userId: string; notebooks: { notes: Note[] }[] }) {
+export async function backup(data: { userId: string; notebooks: { notes: Note[] }[]; pending: {data: Note}[]; exportDate: string; version: string }) {
   const { uid, header } = current();
   const pictures: Record<string, string> = {};
   const missing: string[] = [];
   const ids = new Set(
-    data.notebooks.flatMap((b) => b.notes.flatMap((n) => n.images.map(photoID).filter(Boolean))),
+    [...data.notebooks.flatMap(b => b.notes), ...data.pending.map(entry => entry.data)]
+      .flatMap(note => note.images.map(photoID).filter(Boolean)),
   );
   for (const id of ids) {
     try {

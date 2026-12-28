@@ -22,17 +22,22 @@ export default function Book({ uid, slug, children }: {
   const [error, setError] = useState('');
   const [attempt, restart] = useState(0);
   useEffect(() => {
+    if (book || error) return;
+    const timer = setTimeout(() => setError('Firebase is taking longer than expected. Keep your device data and retry.'), 8000);
+    return () => clearTimeout(timer);
+  }, [book, attempt, error]);
+  useEffect(() => {
     let alive = true;
     let stop: (() => void) | undefined;
     let epoch = 0;
     let notebookId = '';
     let fresh = false;
     let knownIds: Set<string> | undefined;
-    async function local() {
+    async function local(ticket = epoch) {
       if (!notebookId) return;
-      const notes = (await getAllNotesLocally()).filter(n => n.userId === uid &&
+      const notes = (await getAllNotesLocally(notebookId)).filter(n => n.userId === uid &&
         n.notebookId === notebookId && !n.deletedAt && (!knownIds || knownIds.has(n.id)));
-      if (alive && (notes.length || !navigator.onLine || fresh)) setBook({notebookId, notes, fresh});
+      if (alive && ticket === epoch && (notes.length || !navigator.onLine || fresh)) setBook({notebookId, notes, fresh});
     }
     function failed() {
       if (alive) setError('Unable to refresh this notebook. Check your connection and sign-in.');
@@ -44,13 +49,15 @@ export default function Book({ uid, slug, children }: {
       if (!alive || ticket !== epoch) return;
       if (cached) {
         notebookId = cached.id;
-        await local();
+        await local(ticket);
       }
+      if (!alive || ticket !== epoch) return;
       if (!navigator.onLine) {
         if (!cached) setError('Open this notebook once while connected to cache it here.');
         return;
       }
-      const notebook = await getNotebookBySlug(uid, slug);
+      // Book IDs and slugs are immutable. Skip the second directory lookup on launch.
+      const notebook = cached ?? await getNotebookBySlug(uid, slug);
       if (!alive || ticket !== epoch) return;
       if (!notebook) { setError('Notebook unavailable.'); return; }
       notebookId = notebook.id;

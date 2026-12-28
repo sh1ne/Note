@@ -40,7 +40,7 @@ export default function RichTextEditor({
   noteId,
   onShowToolbar,
 }: RichTextEditorProps) {
-  const [showToolbar, setShowToolbar] = useState(false);
+
   
   const editor = useEditor({
     immediatelyRender: false, // Fix SSR hydration warnings
@@ -97,34 +97,6 @@ export default function RichTextEditor({
       attributes: {
         class: 'prose prose-invert max-w-none focus:outline-none min-h-[400px] text-text-primary',
       },
-      handleClick: (view: any, pos: number, event: MouseEvent) => {
-        // Allow clicking anywhere to place cursor
-        const { state } = view;
-        const { doc } = state;
-        const { selection } = state;
-        
-        // If clicking beyond document, place cursor at end
-        if (pos > doc.content.size) {
-          const endPos = doc.content.size;
-          view.dispatch(
-            state.tr.setSelection(selection.constructor.create(doc, endPos))
-          );
-          view.focus();
-          return true;
-        }
-        
-        // Use default behavior for clicks within document
-        return false;
-      },
-      handleDOMEvents: {
-        click: (view: any, event: MouseEvent) => {
-          // Ensure editor gets focus on any click
-          if (!view.hasFocus()) {
-            view.focus();
-          }
-          return false; // Allow default behavior
-        },
-      },
     },
   });
 
@@ -135,120 +107,7 @@ export default function RichTextEditor({
     }
   }, [editor, onEditorReady]);
 
-  // Long press handler for mobile
-  useEffect(() => {
-    if (!editor) return;
 
-    const editorElement = editor.view.dom;
-    let longPressTimer: NodeJS.Timeout | null = null;
-    const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
-    
-    if (isMobile) {
-      const handleTouchStart = (e: TouchEvent) => {
-        longPressTimer = setTimeout(() => {
-          setShowToolbar(true);
-          if (onShowToolbar) {
-            onShowToolbar();
-          }
-          // Prevent default context menu
-          e.preventDefault();
-        }, 500); // 500ms long press
-      };
-      
-      const handleTouchEnd = () => {
-        if (longPressTimer) {
-          clearTimeout(longPressTimer);
-          longPressTimer = null;
-        }
-      };
-      
-      const handleTouchMove = () => {
-        if (longPressTimer) {
-          clearTimeout(longPressTimer);
-          longPressTimer = null;
-        }
-      };
-      
-      editorElement.addEventListener('touchstart', handleTouchStart);
-      editorElement.addEventListener('touchend', handleTouchEnd);
-      editorElement.addEventListener('touchmove', handleTouchMove);
-      
-      return () => {
-        editorElement.removeEventListener('touchstart', handleTouchStart);
-        editorElement.removeEventListener('touchend', handleTouchEnd);
-        editorElement.removeEventListener('touchmove', handleTouchMove);
-        if (longPressTimer) {
-          clearTimeout(longPressTimer);
-        }
-      };
-    }
-  }, [editor, onShowToolbar]);
-
-  // Show toolbar only when text is selected (mobile) or when editor is focused (desktop)
-  useEffect(() => {
-    if (!editor) return;
-
-    const checkSelection = () => {
-      const { from, to } = editor.state.selection;
-      const hasSelection = from !== to;
-      const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
-      
-      if (isMobile) {
-        // On mobile: show when editor is focused (not just when text is selected)
-        // This ensures toolbar is visible when typing
-        setShowToolbar(editor.isFocused);
-      } else {
-        // On desktop: show when focused
-        setShowToolbar(editor.isFocused || hasSelection);
-      }
-    };
-
-    const handleFocus = () => {
-      const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
-      if (!isMobile) {
-        setShowToolbar(true);
-      }
-    };
-
-    const handleBlur = (event: any) => {
-      // Don't hide toolbar if clicking on toolbar buttons
-      const target = event.event?.target;
-      if (target && target.closest('.editor-toolbar')) {
-        return;
-      }
-      
-      const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
-      if (isMobile) {
-        // On mobile: hide when blur (keyboard will cover it anyway)
-        setTimeout(() => {
-          if (!editor.isFocused) {
-            setShowToolbar(false);
-          }
-        }, 200);
-      } else {
-        // On desktop: hide when blur
-      setTimeout(() => {
-        if (!editor.isFocused) {
-          setShowToolbar(false);
-        }
-      }, 200);
-      }
-    };
-
-    // Check selection on update
-    editor.on('selectionUpdate', checkSelection);
-    editor.on('focus', handleFocus);
-    editor.on('blur', handleBlur);
-    
-    // Initial check
-    checkSelection();
-
-    return () => {
-      editor.off('selectionUpdate', checkSelection);
-      editor.off('focus', handleFocus);
-      editor.off('blur', handleBlur);
-    };
-  }, [editor]);
 
   useEffect(() => {
     if (!editor || !userId || !noteId) return;
@@ -277,8 +136,8 @@ export default function RichTextEditor({
 
 
   return (
-    <div className="bg-bg-primary text-text-primary min-h-[calc(100vh-200px)]" data-content-font-size>
-      {showToolbar && <EditorToolbar editor={editor} onCreateNote={onCreateNote} userId={userId} noteId={noteId} />}
+    <div className="bg-bg-primary text-text-primary min-h-[50dvh]" data-content-font-size>
+      <EditorToolbar editor={editor} onCreateNote={onCreateNote} userId={userId} noteId={noteId} />
       <div className="p-4">
         <EditorContent editor={editor} />
       </div>
@@ -432,18 +291,15 @@ function EditorToolbar({
                        editor.isActive({ textAlign: 'left' }) &&
                        editor.getHTML().includes('style="text-align:left"');
 
-  const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
-
   return (
-    <div className={`editor-toolbar flex items-center justify-between gap-1 p-2 border-b border-bg-secondary bg-bg-secondary/80 backdrop-blur-sm ${isMobile ? 'sticky top-0 left-0 right-0 z-40' : 'md:sticky md:top-0 md:bottom-auto md:z-10'} overflow-x-auto`}>
+    <div className="editor-toolbar flex items-center gap-1 px-2 py-1 border-b border-bg-secondary bg-bg-primary sticky top-[calc(57px+var(--noter-top))] z-10 overflow-x-auto"
+      onMouseDown={(event) => event.preventDefault()}>
       <div className="flex items-center gap-1 flex-nowrap min-w-0 max-w-full">
       {/* Text Formatting */}
       <button
         onClick={(e) => {
           e.preventDefault();
-          editor.chain().focus().toggleBold().run();
-          // Keep focus on editor
-          setTimeout(() => editor.commands.focus(), 10);
+          editor.chain().focus(undefined, { scrollIntoView: false }).toggleBold().run();
         }}
         className={`px-2 py-1.5 rounded transition-all text-text-primary hover:text-text-primary shrink-0 ${
           editor.isActive('bold') 
@@ -457,8 +313,7 @@ function EditorToolbar({
       <button
         onClick={(e) => {
           e.preventDefault();
-          editor.chain().focus().toggleItalic().run();
-          setTimeout(() => editor.commands.focus(), 10);
+          editor.chain().focus(undefined, { scrollIntoView: false }).toggleItalic().run();
         }}
         className={`px-2 py-1.5 rounded transition-all text-text-primary hover:text-text-primary shrink-0 ${
           editor.isActive('italic') 
@@ -472,8 +327,7 @@ function EditorToolbar({
       <button
         onClick={(e) => {
           e.preventDefault();
-          editor.chain().focus().toggleUnderline().run();
-          setTimeout(() => editor.commands.focus(), 10);
+          editor.chain().focus(undefined, { scrollIntoView: false }).toggleUnderline().run();
         }}
         className={`px-2 py-1.5 rounded transition-all text-text-primary hover:text-text-primary shrink-0 ${
           editor.isActive('underline') 
@@ -487,8 +341,7 @@ function EditorToolbar({
       <button
         onClick={(e) => {
           e.preventDefault();
-          editor.chain().focus().toggleStrike().run();
-          setTimeout(() => editor.commands.focus(), 10);
+          editor.chain().focus(undefined, { scrollIntoView: false }).toggleStrike().run();
         }}
         className={`px-2 py-1.5 rounded transition-all text-text-primary hover:text-text-primary shrink-0 ${
           editor.isActive('strike') 
@@ -504,8 +357,7 @@ function EditorToolbar({
       <button
         onClick={(e) => {
           e.preventDefault();
-          editor.chain().focus().toggleBulletList().run();
-          setTimeout(() => editor.commands.focus(), 10);
+          editor.chain().focus(undefined, { scrollIntoView: false }).toggleBulletList().run();
         }}
         className={`px-2 py-1.5 rounded transition-all text-text-primary hover:text-text-primary shrink-0 ${
           editor.isActive('bulletList') 
@@ -519,8 +371,7 @@ function EditorToolbar({
       <button
         onClick={(e) => {
           e.preventDefault();
-          editor.chain().focus().toggleOrderedList().run();
-          setTimeout(() => editor.commands.focus(), 10);
+          editor.chain().focus(undefined, { scrollIntoView: false }).toggleOrderedList().run();
         }}
         className={`px-2 py-1.5 rounded transition-all text-text-primary hover:text-text-primary shrink-0 ${
           editor.isActive('orderedList') 
@@ -534,8 +385,7 @@ function EditorToolbar({
       <button
         onClick={(e) => {
           e.preventDefault();
-          editor.chain().focus().toggleTaskList().run();
-          setTimeout(() => editor.commands.focus(), 10);
+          editor.chain().focus(undefined, { scrollIntoView: false }).toggleTaskList().run();
         }}
         className={`px-2 py-1.5 rounded transition-all text-text-primary hover:text-text-primary shrink-0 ${
           editor.isActive('taskList') 
@@ -553,8 +403,7 @@ function EditorToolbar({
       <button
         onClick={(e) => {
           e.preventDefault();
-          editor.chain().focus().setTextAlign('left').run();
-          setTimeout(() => editor.commands.focus(), 10);
+          editor.chain().focus(undefined, { scrollIntoView: false }).setTextAlign('left').run();
         }}
         className={`px-2 py-1.5 rounded transition-all text-text-primary hover:text-text-primary shrink-0 ${
           isLeftActive 
@@ -570,8 +419,7 @@ function EditorToolbar({
       <button
         onClick={(e) => {
           e.preventDefault();
-          editor.chain().focus().setTextAlign('center').run();
-          setTimeout(() => editor.commands.focus(), 10);
+          editor.chain().focus(undefined, { scrollIntoView: false }).setTextAlign('center').run();
         }}
         className={`px-2 py-1.5 rounded transition-all text-text-primary hover:text-text-primary shrink-0 ${
           editor.isActive({ textAlign: 'center' }) 
@@ -587,8 +435,7 @@ function EditorToolbar({
       <button
         onClick={(e) => {
           e.preventDefault();
-          editor.chain().focus().setTextAlign('right').run();
-          setTimeout(() => editor.commands.focus(), 10);
+          editor.chain().focus(undefined, { scrollIntoView: false }).setTextAlign('right').run();
         }}
         className={`px-2 py-1.5 rounded transition-all text-text-primary hover:text-text-primary shrink-0 ${
           editor.isActive({ textAlign: 'right' }) 

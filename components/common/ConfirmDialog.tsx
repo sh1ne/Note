@@ -22,7 +22,7 @@ export default function ConfirmDialog({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
+    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/50 backdrop-blur-sm">
       <div className="bg-bg-secondary rounded-lg p-6 max-w-md w-full mx-4 border border-bg-secondary">
         <h3 className="text-lg font-semibold text-text-primary mb-2">{title}</h3>
         <p className="text-text-secondary mb-6">{message}</p>

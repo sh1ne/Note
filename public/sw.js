@@ -46,7 +46,11 @@ self.addEventListener('fetch', event => {
   } else if (request.mode === 'navigate' && !['/login', '/signup'].includes(url.pathname)) {
     event.respondWith((async () => {
       try {
-        return await fetch(request);
+        // A stalled connection should not delay an already installed notebook.
+        const network = fetch(request);
+        const first = await Promise.race([network, new Promise(resolve => setTimeout(resolve, 1200))]);
+        if (first && first.ok) return first;
+        return (await (await caches.open(name)).match('/', {ignoreVary: true})) || first || await network;
       } catch {
         return (await (await caches.open(name)).match('/', {ignoreVary: true})) || Response.error();
       }

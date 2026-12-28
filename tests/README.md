@@ -21,7 +21,7 @@ The shell harness personalizes only a temporary copy of the rules for a fixed de
 - [offline.py](offline.py) covers cold launches, sign-in, wrong passphrases, the Now shortcut, two independent device profiles, offline shutdown and reload, conflicts, exports, photos, editing, search, Trash, notebook management and locking.
 - Run `npm audit --omit=dev` for a production dependency check.
 
-These tests use Chromium and a phone-sized touch profile. They do not validate physical iOS, live Firebase permissions, production billing limits, actual DNS, email delivery or the native iOS share sheet. Use the [release checklist](../RELEASE.md) for those checks.
+These tests use Chromium and a phone-sized touch profile. For the additional mobile WebKit checks, install the Playwright WebKit browser and its dependencies, then run `NOTER_TEST_WEBKIT=1 bash tests/emulators.sh` with the same demo build. They do not validate physical iOS, live Firebase permissions, production billing limits, actual DNS, email delivery or the native iOS share sheet. Use the [release checklist](../RELEASE.md) for those checks.
 
 ## Cloudflare Pages
 

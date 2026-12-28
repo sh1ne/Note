@@ -1,5 +1,6 @@
 """Verify the public Noter deployment without signing in or reading user data."""
 import json
+import re
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from email.parser import Parser
@@ -50,8 +51,14 @@ def verify(path):
             raise ValueError(f"{path} differs from this checkout")
     elif b"<title>Noter</title>" not in body:
         raise ValueError(f"{path} did not return the Noter page")
-    if path in ("/login", "/signup") and b"Owner sign-in only" not in body:
-        raise ValueError(f"{path} did not show owner sign-in")
+    if path in ("/login", "/signup"):
+        # The login screen waits for Firebase to restore any previous session.
+        script = re.search(rb'src="(/_next/static/chunks/app/[^"]+/login/page-[a-f0-9]+[.]js)"', body)
+        if b"Checking sign-in" not in body or not script:
+            raise ValueError(f"{path} did not load the sign-in page")
+        code, _, login = request(script.group(1).decode("ascii"))
+        if code != 200 or b"Owner sign-in only" not in login or b"noter-sign-in" not in login:
+            raise ValueError(f"{path} did not load the owner sign-in form")
     if path == "/manifest.json" and json.loads(body)["start_url"] != "/base/now":
         raise ValueError("Unexpected Home Screen route")
     return path

@@ -70,7 +70,7 @@ async function upload(item: Pending & { data: Note }) {
       content: note.content,
       contentPlain: note.contentPlain,
       images: note.images,
-      updatedAt: new Date(),
+      updatedAt: note.updatedAt,
       changeId: item.changeId!,
       revision: (remote.revision || 0) + 1,
     };

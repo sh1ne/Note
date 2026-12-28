@@ -76,8 +76,9 @@ export async function writeDraft(note: Note, before?: Note) {
   await Promise.all([tx.objectStore('notes').put(data), queue.put(entry), tx.done]);
   window.dispatchEvent(new CustomEvent('note-queued', { detail: note }));
 }
-export async function getAllNotesLocally() {
-  return (await (await getDB()).getAll('notes')).map(openNote);
+export async function getAllNotesLocally(notebookId?: string) {
+  const rows = await (await getDB()).getAll('notes');
+  return rows.filter(row => !notebookId || (row.notebookId === notebookId && !row.deletedAt)).map(openNote);
 }
 export async function isPending(id: string) {
   return !!(await (await getDB()).getKey('syncQueue', id));

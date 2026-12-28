@@ -1,7 +1,6 @@
 'use client';
 
-import { useState } from 'react';
-import { Tab } from '@/lib/types';
+import type { Tab } from '@/lib/types';
 
 interface BottomNavProps {
   tabs: Tab[];
@@ -10,115 +9,47 @@ interface BottomNavProps {
   onCreateNote: () => void;
 }
 
-export default function BottomNav({
-  tabs,
-  activeTabId,
-  onTabClick,
-  onCreateNote,
-}: BottomNavProps) {
-  // Only show staple tabs (Scratch, Now, etc.) and special tabs (All Notes, More)
-  // Additionally, show the currently active tab if it's a regular note tab (only while viewing that note)
-  const stapleTabs = tabs.filter((tab) => tab.isStaple);
-  const activeTab = tabs.find((tab) => tab.id === activeTabId);
-  const activeRegularTab = activeTab && !activeTab.isStaple ? activeTab : null;
-  
-  // Sort staple tabs by order
-  const sortedStapleTabs = [...stapleTabs].sort((a, b) => (a.order || 0) - (b.order || 0));
-  
-  // Combine: active regular tab first (if it exists), then staple tabs
-  const sortedTabs = activeRegularTab 
-    ? [activeRegularTab, ...sortedStapleTabs]
-    : sortedStapleTabs;
+const short: Record<string, string> = { 'Long-term': 'Long', 'Short-Term': 'Short' };
 
+export default function BottomNav({ tabs, activeTabId, onTabClick, onCreateNote }: BottomNavProps) {
+  // The editor already shows the current note. A duplicate tab squeezed out More.
+  const destinations = tabs.filter((t) => t.isStaple).sort((a, b) => a.order - b.order);
   return (
-    <>
-      <style jsx>{`
-        /* Force BottomNav to always use 16px base sizing, regardless of data-font-size */
-        nav[data-bottom-nav] {
-          font-size: 16px !important;
-        }
-        nav[data-bottom-nav] * {
-          font-size: inherit;
-        }
-      `}</style>
-      <nav 
-        data-bottom-nav
-        className="fixed left-0 right-0 bg-bg-primary border-t border-bg-secondary z-50 overflow-hidden" 
-        style={{ 
-          borderRadius: 0, 
-          bottom: '0',
-          height: 'calc(56px + env(safe-area-inset-bottom, 0px))',
-          fontSize: '16px' // Isolate from data-font-size changes
-        }}
-      >
-        <div 
-          className="flex items-center justify-around" 
-          style={{ 
-            paddingBottom: 'env(safe-area-inset-bottom, 0px)', 
-            height: 'calc(56px + env(safe-area-inset-bottom, 0px))',
-            paddingLeft: '4px',
-            paddingRight: '4px',
-            fontSize: '16px' // Isolate from data-font-size changes
-          }}
+    <nav
+      data-bottom-nav
+      aria-label="Notebook"
+      className="fixed inset-x-0 bottom-0 z-50 bg-bg-primary border-t border-bg-secondary"
+    >
+      <div className="grid grid-cols-7 items-center max-w-3xl mx-auto">
+        <button
+          type="button"
+          onClick={onCreateNote}
+          aria-label="Create new note"
+          title="Create note"
+          className="flex h-12 items-center justify-center"
         >
+          <span className="grid place-items-center bg-green-600 text-white rounded-xl w-9 h-9 text-2xl leading-none">
+            +
+          </span>
+        </button>
+        {destinations.map((tab) => (
           <button
-            onClick={onCreateNote}
-            className="flex flex-col items-center justify-center bg-green-600 hover:bg-green-700 text-white rounded transition-colors shrink-0"
-            title="Create note"
-            aria-label="Create new note"
-            style={{ 
-              fontSize: '16px', // Isolate from data-font-size changes
-              width: '48px',
-              height: '48px'
-            }}
+            key={tab.id}
+            type="button"
+            onClick={() => onTabClick(tab.id)}
+            aria-current={activeTabId === tab.id ? 'page' : undefined}
+            className={
+              'min-w-0 h-12 flex flex-col justify-center items-center rounded-xl gap-1 hover:bg-bg-secondary ' +
+              (activeTabId === tab.id ? 'bg-bg-secondary text-text-primary' : 'text-text-secondary')
+            }
           >
-            <span style={{ fontSize: '30px', lineHeight: 1 }}>+</span>
+            <span aria-hidden className="text-lg leading-5">
+              {tab.icon}
+            </span>
+            <span className="max-w-full truncate text-[10px] leading-3">{short[tab.name] ?? tab.name}</span>
           </button>
-          {sortedTabs.map((tab) => {
-            const isStapleTab = tab.isStaple;
-            const isRegularTab = !isStapleTab;
-            return (
-              <button
-                key={tab.id}
-                onClick={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  onTabClick(tab.id);
-                }}
-                type="button"
-                className={`flex flex-col items-center justify-center text-text-primary hover:bg-bg-secondary rounded flex-shrink-0 ${
-                  activeTabId === tab.id ? 'bg-bg-secondary' : ''
-                } ${isStapleTab ? 'flex-1' : 'flex-1'}`}
-                style={{ 
-                  minWidth: 0, 
-                  fontSize: '16px', // Isolate from data-font-size changes
-                  height: '48px'
-                }}
-              >
-                <span style={{ fontSize: '18px', lineHeight: '1.2' }}>{tab.icon}</span>
-              <span 
-                className="text-center truncate w-full"
-                style={{ 
-                  fontSize: '10px', // Fixed pixel size, not rem-based - original size
-                  minHeight: '12px', 
-                  display: 'flex', 
-                  alignItems: 'center', 
-                  justifyContent: 'center',
-                  paddingLeft: '2px',
-                  paddingRight: '2px',
-                  marginTop: '2px',
-                  lineHeight: '1.1',
-                  overflow: 'hidden'
-                }}
-              >
-                {tab.name === 'Long-term' ? 'Long' : tab.name === 'Short-Term' ? 'Short' : tab.name}
-              </span>
-            </button>
-          );
-        })}
+        ))}
       </div>
     </nav>
-    </>
   );
 }
-

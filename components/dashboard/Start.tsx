@@ -1,13 +1,14 @@
 'use client';
 
 import { useAuth } from '@/contexts/AuthContext';
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState } from 'react';
 import { navigate as router } from '@/lib/navigation';
 import { getNotebooks, createNotebook, createTab, createNote } from '@/lib/firebase/firestore';
 import { getUserPreferences, updateUserPreferences } from '@/lib/firebase/firestore';
 import LoadingSpinner from '@/components/common/LoadingSpinner';
 import ErrorMessage from '@/components/common/ErrorMessage';
-import { traceLoginNav } from '@/lib/utils/loginNavTrace';
+import { getAllNotebooksLocally } from '@/lib/utils/localStorage';
+import { unlocked } from '@/lib/vault';
 
 const STAPLE_NOTES = [
   { name: 'Scratch', icon: '✏️', order: 1 },
@@ -16,81 +17,72 @@ const STAPLE_NOTES = [
   { name: 'Long-term', icon: '📆', order: 4 },
 ];
 
-export default function NotebookPage({startNow=false}: {startNow?:boolean}) {
-  const target = (slug: string) => '/' + slug + (startNow ? '/now' : '/scratch');
-  const { user, loading: authLoading } = useAuth();
-
-  const [error, setError] = useState<string | null>(null);
-
+export default function NotebookPage({ startNow = false }: { startNow?: boolean }) {
+  const { user } = useAuth();
+  const uid = user?.uid;
+  const [error, setError] = useState('');
+  const [attempt, retry] = useState(0);
+  const [slow, setSlow] = useState(false);
   useEffect(() => {
-    if (!authLoading) {
-      if (user) {
-        initializeUser();
-      } else {
-        traceLoginNav('NotebookPage_no_user');
-        router.replace('/login');
-      }
-    }
-  }, [user, authLoading, router]);
-
-  const initializeUser = useCallback(async () => {
-    if (!user) return;
-
-    try {
-      setError(null);
-
+    const delay = setTimeout(() => setSlow(true), 3500);
+    return () => clearTimeout(delay);
+  }, [attempt]);
+  useEffect(() => {
+    if (!uid) return;
+    let live = true;
+    const open = (slug: string) => {
+      if (live && unlocked(uid)) router.replace('/' + slug + (startNow ? '/now' : '/scratch'));
+    };
+    async function start(owner: string) {
+      // Never create a new book because a cached or slow read was empty.
+      const cached = getAllNotebooksLocally()
+        .then((books) => books.filter((b) => b.userId === owner))
+        .catch(() => []);
+      const offline = async () => {
+        const books = await cached;
+        return (
+          books.find((b) => b.isDefault) ??
+          books.find((b) => b.id === localStorage.getItem('last-book:' + owner))
+        );
+      };
       if (!navigator.onLine) {
-        const cached = await getNotebooks(user.uid);
-        const book = cached.find(n=>n.isDefault) || cached.find(n => n.id === localStorage.getItem('last-book:' + user.uid)) || cached[0];
-        if (!book) throw Error('Open a notebook online first to make it available offline.');
-        router.replace(target(book.slug));
-        return;
+        const book = await offline();
+        if (!book) throw Error('Open this notebook online first.');
+        return open(book.slug);
       }
-
-      // Get user preferences to find current notebook
-      const prefs = await getUserPreferences(user.uid);
-
-      if (prefs?.currentNotebookId) {
-        // Get notebook to get its slug
-        const notebooks = await getNotebooks(user.uid);
-        const currentNotebook = notebooks.find(nb => nb.id === prefs.currentNotebookId);
-        if (currentNotebook) {
-          router.replace(target(currentNotebook.slug));
-          return;
-        }
+      const remote = Promise.all([getUserPreferences(owner), getNotebooks(owner)]);
+      // Prefer the current server default, but don't block a returning device on a slow network.
+      const cachedDefault = offline().catch(() => undefined);
+      const early = await Promise.race([
+        remote,
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 400)),
+      ]);
+      if (!early) {
+        const book = await cachedDefault;
+        if (book?.isDefault) return open(book.slug);
       }
-
-      // Check if user has any notebooks
-      const notebooks = await getNotebooks(user.uid);
-
-      if (notebooks.length > 0) {
-        // Use first notebook
-        const notebook = notebooks.find(n => n.isDefault) || notebooks[0];
-        await updateUserPreferences(user.uid, { currentNotebookId: notebook.id });
-        router.replace(target(notebook.slug));
-        return;
-      }
-
-      // No notebooks exist, create default one with staple notes
-      await createDefaultNotebook();
-    } catch (err: any) {
-      const errorMessage = err instanceof Error ? err.message : 'Failed to initialize';
-      console.error('Error initializing user:', err);
-
-      // Check if it's an offline error
-      if (err?.code === 'unavailable' || err?.message?.includes('offline')) {
-        setError('Connection issue. Please check your internet and try again.');
-      } else {
-        setError(errorMessage);
-      }
+      const [prefs, books] = early ?? (await remote);
+      if (!live || !unlocked(owner)) return;
+      const book =
+        books.find((b) => b.id === prefs?.currentNotebookId) ?? books.find((b) => b.isDefault) ?? books[0];
+      if (book) return open(book.slug);
+      if ((await cached).length)
+        throw Error('Could not verify your existing notebook. Keep this device’s data and retry.');
+      if (live && unlocked(owner)) await createDefaultNotebook(open);
     }
-  }, [user, router]);
+    void start(uid).catch(() => {
+      if (live) setError('Could not open your notebook. Check your connection and retry.');
+    });
+    return () => {
+      live = false;
+    };
+  }, [uid, startNow, attempt]);
 
-  const createDefaultNotebook = async () => {
+  const createDefaultNotebook = async (open: (slug: string) => void) => {
     if (!user) return;
 
     try {
-      setError(null);
+      setError('');
       // Create default notebook
       const notebookId = await createNotebook({
         userId: user.uid,
@@ -102,7 +94,7 @@ export default function NotebookPage({startNow=false}: {startNow?:boolean}) {
 
       // Create the 4 staple notes (Scratch, Now, Short-Term, Long-term)
       for (const staple of STAPLE_NOTES) {
-        const noteId = await createNote({
+        await createNote({
           userId: user.uid,
           notebookId,
           tabId: 'staple', // Special tabId for staple notes
@@ -154,9 +146,9 @@ export default function NotebookPage({startNow=false}: {startNow?:boolean}) {
 
       // Get notebook to get its slug for redirect
       const notebooks = await getNotebooks(user.uid);
-      const newNotebook = notebooks.find(nb => nb.id === notebookId);
+      const newNotebook = notebooks.find((nb) => nb.id === notebookId);
       if (newNotebook) {
-        router.replace(target(newNotebook.slug));
+        open(newNotebook.slug);
       } else {
         // Fallback to ID if slug not found (shouldn't happen)
         router.replace(`/notebook/${notebookId}`);
@@ -168,18 +160,20 @@ export default function NotebookPage({startNow=false}: {startNow?:boolean}) {
     }
   };
 
-  if (authLoading) {
-    return <LoadingSpinner message="Loading..." />;
-  }
-
   if (error) {
     return (
       <ErrorMessage
         message={error}
-        onRetry={initializeUser}
+        onRetry={() => {
+          setError('');
+          setSlow(false);
+          retry((n) => n + 1);
+        }}
       />
     );
   }
 
-  return <LoadingSpinner message="Setting up your notebook..." />;
+  return (
+    <LoadingSpinner message={slow ? 'Waiting for Firebase. Check your connection…' : 'Opening notebook…'} />
+  );
 }

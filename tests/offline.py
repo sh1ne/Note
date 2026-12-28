@@ -74,7 +74,7 @@ def stored(page, store):
 
 
 def synced(page):
-    expect(page.get_by_role('status').first).to_have_text('Synced')
+    expect(page.get_by_role('status').first).to_have_text('Synced: Firebase')
 
 
 def decode_backup(page,data):
@@ -90,6 +90,11 @@ def decode_backup(page,data):
     }""",[data,phrase])
 
 
+def photos(page,count):
+    expect(page.locator('.tiptap img:not(.ProseMirror-separator)')).to_have_count(count)
+    page.wait_for_function('''count=>{const nodes=[...document.querySelectorAll('.tiptap img:not(.ProseMirror-separator)')];
+      return nodes.length===count && nodes.every(img=>img.complete && img.naturalWidth>0 && img.src.startsWith("blob:"))}''',arg=count)
+
 def extended(a,b):
     import base64
     image = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=')
@@ -98,11 +103,6 @@ def extended(a,b):
             page.get_by_role('button',name='Insert Image',exact=True).click()
         pick.value.set_files({'name':'private-test.png','mimeType':'image/png','buffer':image})
         page.locator('[data-size="'+width+'"]').click()
-
-    def photos(page,count):
-        expect(page.locator('.tiptap img:not(.ProseMirror-separator)')).to_have_count(count)
-        page.wait_for_function('''count=>{const nodes=[...document.querySelectorAll('.tiptap img:not(.ProseMirror-separator)')];
-          return nodes.length===count && nodes.every(img=>img.complete && img.naturalWidth>0 && img.src.startsWith("blob:"))}''',arg=count)
 
     upload(a,'150px')
     photos(a,1)
@@ -138,6 +138,7 @@ def extended(a,b):
     photos(b,4)
     print('PASS pasting and dropping pictures and authenticated sync')
     tab(b,'More')
+    b.locator('summary').filter(has_text='Backup & sync').click()
     with b.expect_download() as download:
         b.get_by_text('Download Backup',exact=True).click()
     data=json.loads(download.value.path().read_text())
@@ -194,7 +195,7 @@ def extended(a,b):
     a.get_by_title('Delete Note',exact=True).click()
     a.get_by_role('button',name='Delete',exact=True).click()
     tab(a,'More')
-    a.get_by_text('View Deleted Notes',exact=True).click()
+    a.get_by_role('button',name='Trash',exact=True).click()
     a.get_by_title('Restore note').click()
     expect(a.get_by_title('Restore note')).to_have_count(0)
     a.get_by_role('button',name='✕',exact=True).first.click()
@@ -202,10 +203,12 @@ def extended(a,b):
     expect(a.get_by_text('Travel list',exact=True)).to_be_visible()
     print('PASS search fixed and custom notes, private title URL, delete and restore')
     tab(a,'More')
+    a.get_by_text('Appearance',exact=True).click()
     a.get_by_title('Purple',exact=True).click()
     expect(a.locator('html')).to_have_attribute('data-theme','purple')
     a.get_by_role('button',name='Large',exact=True).click()
     expect(a.locator('body')).to_have_attribute('data-font-size','large')
+    a.get_by_text('Notebooks',exact=True).click()
     a.get_by_title('Create new notebook').click()
     a.get_by_placeholder('Enter notebook name').fill('Testing private notebook')
     a.get_by_role('button',name='Create',exact=True).click()
@@ -228,6 +231,7 @@ def extended(a,b):
     expect(a.locator('body')).to_have_attribute('data-font-size','large')
     print('PASS theme, font selection, create, rename, default notebook and Now shortcut')
     tab(a,'More')
+    a.get_by_text('Notebooks',exact=True).click()
     old=a.get_by_role('link',name='My Notebook')
     old.locator('../..').get_by_title('Set as default').click()
     a.get_by_role('button',name='Set Default',exact=True).click()
@@ -270,7 +274,7 @@ def extended(a,b):
     a.get_by_role('button',name='Delete',exact=True).click()
     expect(a.get_by_text('No notes yet.',exact=False)).to_be_visible()
     tab(a,'More')
-    a.get_by_text('View Deleted Notes',exact=True).click()
+    a.get_by_role('button',name='Trash',exact=True).click()
     expect(a.get_by_title('Restore note')).to_have_count(3)
     a.get_by_title('Permanently delete',exact=True).first.click()
     a.get_by_role('button',name='Delete Permanently',exact=True).click()
@@ -282,6 +286,97 @@ def extended(a,b):
     expect(a.get_by_placeholder('Search notes...')).to_have_count(0)
     print('PASS idle lock on return from background')
 
+
+
+def mobile_layout(page):
+    import re
+    expect(page.locator('time')).to_have_text(re.compile(r'Edited .+ \d{1,2}:\d{2} (AM|PM)'))
+    expect(page.locator('nav button')).to_have_count(7)
+    original = page.viewport_size
+    for width in (320, 375, 390, 430):
+        page.set_viewport_size({'width':width,'height':812})
+        boxes = page.locator('nav button').evaluate_all('els=>els.map(el=>el.getBoundingClientRect().toJSON())')
+        assert boxes[0]['left'] >= 12 and boxes[-1]['right'] <= width-11
+        assert all(x['height'] >= 44 and x['bottom'] <= 801 for x in boxes)
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    page.set_viewport_size(original)
+    top = page.locator('.tiptap').bounding_box()['y']
+    for label in ('Share Note','Find'):
+        page.get_by_title(label,exact=True).tap()
+        expect(page.get_by_label('Dismiss panel')).to_be_visible()
+        page.touchscreen.tap(130,round(top+25))
+        expect(page.get_by_label('Dismiss panel')).to_have_count(0)
+        assert not page.evaluate("document.activeElement.isContentEditable")
+        assert abs(page.locator('.tiptap').bounding_box()['y'] - top) < 2
+    page.locator('.tiptap').tap(position={'x':10,'y':10})
+    assert abs(page.locator('.tiptap').bounding_box()['y'] - top) < 2
+    print('PASS phone edges at four widths, time, tap, Find and Share without editor jumps')
+
+def webkit_smoke(pw):
+    import time
+    browser=pw.webkit.launch()
+    ctx=browser.new_context(viewport={'width':390,'height':844},is_mobile=True,has_touch=True)
+    p=page_for(ctx)
+    try:
+        sign_in(p)
+        synced(p)
+        # Open a saved link in a fresh tab with the existing sign-in. Navigating
+        # the live editor away cancels WebKit's open Firestore HTTP requests.
+        p=page_for(ctx)
+        p.goto(URL+'/login?returnTo=%2Fbase%2Fnow')
+        expect(p.locator('[name=phrase]')).to_have_attribute('autocomplete','current-password')
+        expect(p.locator('#email')).to_have_count(0)
+        start=time.monotonic()
+        unlock(p)
+        expect(p.locator('h1')).to_have_text('Now')
+        expect(p.locator('.tiptap')).to_be_visible()
+        print('PASS WebKit session, unlock and Now in %.2fs on emulator' % (time.monotonic()-start))
+        synced(p)
+        mobile_layout(p)
+        options = {'headless': True}
+        if os.environ.get('TEST_BROWSER'):
+            options['executable_path'] = os.environ['TEST_BROWSER']
+        desktop = pw.chromium.launch(**options)
+        try:
+            other = page_for(desktop.new_context())
+            sign_in(other)
+            tab(other, 'Now')
+            expect(other.locator('h1')).to_have_text('Now')
+            # Preserve the earlier text and pictures. Ctrl+A is not Select All on iOS.
+            original = 'Belongs only to the first account'
+            for page in (p, other):
+                expect(page.locator('.tiptap')).to_have_text(original)
+                photos(page, 4)
+            p.locator('.tiptap').tap(position={'x': 6, 'y': 8})
+            p.keyboard.type('WebKit to desktop')
+            expect(other.locator('.tiptap')).to_contain_text('WebKit to desktop')
+            synced(p)
+            other.locator('.tiptap').click()
+            other.keyboard.press('Control+End')
+            other.keyboard.type('Desktop to WebKit')
+            expect(p.locator('.tiptap')).to_contain_text('Desktop to WebKit')
+            synced(other)
+            for page in (p, other):
+                expect(page.locator('.tiptap')).to_contain_text(original)
+                expect(page.locator('.tiptap')).to_contain_text('WebKit to desktop')
+                photos(page, 4)
+            expect(p.locator('.tiptap')).to_have_text(other.locator('.tiptap').text_content())
+            print('PASS WebKit and Chromium sync in both directions with four photos')
+        finally:
+            desktop.close()
+        tab(p,'More')
+        expect(p.get_by_text('Delete All Notes')).to_have_count(0)
+        expect(p.locator('summary')).to_have_count(3)
+        p.get_by_text('Lock now',exact=True).tap()
+        expect(p.locator('[name=phrase]')).to_be_visible()
+        expect(p.locator('nav')).to_have_count(0)
+        assert not errors, errors
+        print('PASS WebKit More and lock')
+    except Exception:
+        print('WebKit', p.url, p.locator('body').inner_text()[:320],errors[:3])
+        raise
+    finally:
+        browser.close()
 
 
 def run(pw, profile):
@@ -310,6 +405,7 @@ def run(pw, profile):
         print('PASS empty note, immediate tab switch and durable upload')
         sign_in(b)
         expect(b.locator('.tiptap')).to_have_text('The last keystroke!')
+        mobile_layout(b)
         replace(b, 'Phone -> desktop')
         expect(a.locator('.tiptap')).to_have_text('Phone -> desktop')
         replace(a, 'Desktop -> phone')
@@ -386,6 +482,7 @@ def run(pw, profile):
         replace(b, 'Keep my latest sentence')
         expect(b.get_by_role('status').first).to_have_text('On device')
         tab(b, 'More')
+        b.locator('summary').filter(has_text='Backup & sync').click()
         expect(b.get_by_text('Download Backup', exact=True)).to_be_visible()
         with b.expect_download() as export:
             b.get_by_text('Download Backup', exact=True).click()
@@ -463,3 +560,5 @@ def run(pw, profile):
 if __name__ == '__main__':
     with sync_playwright() as playwright, TemporaryDirectory() as folder:
         run(playwright, folder)
+        if os.environ.get("NOTER_TEST_WEBKIT"):
+            webkit_smoke(playwright)

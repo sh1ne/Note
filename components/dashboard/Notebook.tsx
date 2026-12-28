@@ -36,8 +36,8 @@ export default function NotebookPage() {
   };
 
   return (
-    <div className="min-h-screen bg-bg-primary text-text-primary pb-16">
-        <div className="sticky top-0 bg-bg-primary border-b border-bg-secondary z-20">
+    <div className="min-h-screen bg-bg-primary text-text-primary notebook-page">
+        <div className="sticky notebook-header bg-bg-primary border-b border-bg-secondary z-20">
           <div className="flex items-center justify-between p-4">
             <div className="flex items-center gap-1">
               <button

@@ -2,7 +2,7 @@ import {
   collection, QueryDocumentSnapshot,
   doc,
   getDoc,
-  getDocs,
+  getDocs, getDocsFromServer,
   setDoc,
   updateDoc,
   deleteDoc,
@@ -112,7 +112,7 @@ export const getNotebooks = async (userId: string): Promise<Notebook[]> => {
     collection(db, 'noterBooks'),
     where('userId', '==', userId)
   );
-  const snapshot = await getDocs(q);
+  const snapshot = await getDocsFromServer(q);
   const notebooks: Notebook[] = [];
   for (const docSnapshot of snapshot.docs) {
     const data = docSnapshot.data();
@@ -413,7 +413,6 @@ export const restoreNote = async (noteId: string) => {
   const noteRef = doc(db, 'noterNotes', noteId);
   await updateDoc(noteRef, {
     deletedAt: null,
-    updatedAt: Timestamp.now(),
   });
 };
 

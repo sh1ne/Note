@@ -37,7 +37,7 @@ function highlightSearchResults(editor: any, query: string) {
     }
   }
   if (CSS.highlights) CSS.highlights.set('note-match', new Highlight(...matches));
-  else if (matches[0]) window.getSelection()?.addRange(matches[0]);
+
 }
 
 export default function EditorPage() {
@@ -73,7 +73,13 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
   const [showShareMenu, setShowShareMenu] = useState(false);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' | 'info' } | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
-  const shareMenuRef = useRef<HTMLDivElement>(null);
+  const findRef = useRef<HTMLInputElement>(null);
+  function closePanels() {
+    clearAllHighlights(null);
+    setFindQuery('');
+    setShowFind(false);
+    setShowShareMenu(false);
+  }
   useEffect(() => {
     const refresh = () => setIsOnline(navigator.onLine);
     window.addEventListener('online', refresh);
@@ -88,23 +94,15 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
     if (!isEditingTitle) setTitleValue(note.title);
   }, [note.title, isEditingTitle]);
 
-  // Close share menu when clicking outside
   useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (shareMenuRef.current && !shareMenuRef.current.contains(event.target as Node)) {
-        setShowShareMenu(false);
-      }
+    if (!showShareMenu && !showFind) return;
+    if (showFind) findRef.current?.focus({ preventScroll: true });
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') closePanels();
     };
-
-    if (showShareMenu) {
-      document.addEventListener('mousedown', handleClickOutside);
-    }
-
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
-    };
-  }, [showShareMenu]);
-
+    document.addEventListener('keydown', escape);
+    return () => document.removeEventListener('keydown', escape);
+  }, [showShareMenu, showFind]);
 
   const { tabs: storedTabs } = useTabs({ notebookId });
   const tabs = note.tabId === 'staple' ? storedTabs : [...storedTabs.filter(t => t.id !== note.tabId), {
@@ -155,19 +153,13 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
 
   if (isDeleting) return <LoadingSpinner message="Deleting note…" />;
 
-  const formatDate = (date: Date) => {
-    // Format: MM/DD/YY HH:MM:SS
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    const day = String(date.getDate()).padStart(2, '0');
-    const year = String(date.getFullYear()).slice(-2);
-    const hours = String(date.getHours()).padStart(2, '0');
-    const minutes = String(date.getMinutes()).padStart(2, '0');
-    const seconds = String(date.getSeconds()).padStart(2, '0');
-    return `${month}/${day}/${year} ${hours}:${minutes}:${seconds}`;
-  };
+  const edited = note.updatedAt.toLocaleString('en-US', {
+    month: 'numeric', day: 'numeric', year: '2-digit',
+    hour: 'numeric', minute: '2-digit', hour12: true,
+  });
 
   return (
-    <div className="min-h-screen bg-bg-primary text-text-primary pb-16">
+    <div className="min-h-screen bg-bg-primary text-text-primary notebook-page">
       {status === 'Not saved' ? (
         <div role="alert" className="p-3 bg-red-900 text-white">
           Unable to save. Keep this tab open and copy your text.
@@ -177,9 +169,9 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
         <p className="p-2 text-center text-xs text-amber-200">Offline · Changes will sync when connected</p>
       )}
       {/* Header Bar */}
-      <div className={`sticky top-0 bg-bg-primary border-b border-bg-secondary z-20`}>
-        <div className="flex items-center justify-between p-4">
-          <div className="flex items-center gap-1">
+      <div className={`sticky notebook-header bg-bg-primary border-b border-bg-secondary ${showFind || showShareMenu ? 'z-[60]' : 'z-20'}`}>
+        <div className="flex items-center justify-between py-2 px-1.5 sm:px-4">
+          <div className="flex items-center sm:gap-1">
             <button
               onClick={handleBack}
               className="p-1 text-text-primary hover:text-text-secondary hover:bg-bg-secondary rounded-lg transition-colors"
@@ -224,8 +216,8 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
             </button>
           </div>
           <div className="flex-1 flex items-center justify-center">
-            <span role="status" className="text-xs text-text-secondary">
-              {status === 'On device' && isOnline ? 'Sync pending' : status}
+            <span role="status" className="text-center text-xs text-text-secondary leading-tight">
+              {status === 'On device' && isOnline ? 'Sync pending' : status === 'Synced' ? 'Synced: Firebase' : status}
             </span>
           </div>
           <div className="flex items-center">
@@ -332,9 +324,9 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
                 <polyline points="21 15 16 10 5 21"/>
               </svg>
             </button>
-            <div className="relative" ref={shareMenuRef}>
+            <div className="relative" >
               <button
-                onClick={() => setShowShareMenu(!showShareMenu)}
+                aria-expanded={showShareMenu} onClick={() => { closePanels(); setShowShareMenu(!showShareMenu); }}
                 className="p-2 text-purple-400 hover:text-purple-300 hover:bg-bg-secondary rounded-lg transition-colors"
                 title="Share Note"
                 aria-label="Share Note"
@@ -454,15 +446,10 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
             </div>
             <button
               onClick={() => {
+                closePanels();
                 setShowFind(!showFind);
-                if (showFind && editor) {
-                  // Clear highlights when closing search
-                  clearAllHighlights(editor);
-                }
-                if (showFind) {
-                  setFindQuery('');
-                }
               }}
+              aria-expanded={showFind}
               className="p-2 text-cyan-400 hover:text-cyan-300 hover:bg-bg-secondary rounded-lg transition-colors"
               title="Find"
               aria-label="Find"
@@ -474,7 +461,7 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
             </button>
               <button
               onClick={handleCreateNote}
-              className="flex items-center justify-center w-12 h-12 bg-green-600 hover:bg-green-700 text-white rounded transition-colors font-semibold"
+              className="hidden md:flex items-center justify-center w-10 h-10 bg-green-600 hover:bg-green-700 text-white rounded transition-colors font-semibold"
               title="Create New Note"
               aria-label="Create New Note"
               >
@@ -482,7 +469,72 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
               </button>
           </div>
         </div>
+      {/* Find Bar */}
+      {showFind && (
+        <div className="absolute inset-x-0 top-full bg-bg-secondary shadow-lg px-3 py-2">
+          <div className="max-w-4xl mx-auto flex items-center gap-2">
+            <input
+              type="text"
+              value={findQuery}
+              onChange={(e) => {
+                setFindQuery(e.target.value);
+                // Clear previous highlights
+                if (editor) {
+                  clearAllHighlights(editor);
+                }
+                // Highlight matches as user types
+                if (editor && e.target.value) {
+                  highlightSearchResults(editor, e.target.value);
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && editor && findQuery) {
+                  highlightSearchResults(editor, findQuery);
+                }
+                if (e.key === 'Escape') {
+                  if (editor) {
+                    clearAllHighlights(editor);
+                  }
+                  setShowFind(false);
+                  setFindQuery('');
+                }
+              }}
+              placeholder="Search in note..."
+              className="flex-1 min-w-0 px-3 py-2 bg-bg-primary border border-text-secondary rounded text-text-primary focus:outline-none focus:border-text-primary"
+              ref={findRef}
+            />
+            <button
+              onClick={() => {
+                if (editor && findQuery) {
+                  highlightSearchResults(editor, findQuery);
+                }
+              }}
+              className="px-4 py-2 bg-bg-primary text-text-primary rounded hover:bg-bg-secondary"
+            >
+              Find
+            </button>
+            <button
+              onClick={() => {
+                if (editor) {
+                  clearAllHighlights(editor);
+                }
+                setShowFind(false);
+                setFindQuery('');
+              }}
+              aria-label="Close search" className="px-4 py-2 text-text-secondary hover:text-text-primary"
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+      )}
+
       </div>
+      {/* Catch the whole dismissal tap before it can focus the note underneath. */}
+      {(showFind || showShareMenu) && (
+        <button type="button" aria-label="Dismiss panel" onClick={closePanels}
+          className="fixed inset-0 z-[55] cursor-default" />
+      )}
 
       <ConfirmDialog
         isOpen={showDeleteConfirm}
@@ -520,7 +572,7 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
             />
           ) : (
             <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
+            <div className="min-w-0 flex flex-col gap-0.5">
               <h1
                 className={note.tabId === 'staple' ? 'text-2xl font-bold' : 'text-2xl font-bold cursor-pointer break-all hover:text-text-secondary'}
                 onClick={() => { if (note.tabId !== 'staple') setIsEditingTitle(true); }}
@@ -528,9 +580,7 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
               >
                 {note.title || 'Untitled Note'}
               </h1>
-              <span className="text-sm text-text-secondary">
-                  {` • ${formatDate(note.updatedAt)}`}
-              </span>
+              <time className="text-xs text-text-secondary" dateTime={note.updatedAt.toISOString()}>Edited {edited}</time>
             </div>
               {note.tabId && note.tabId !== 'staple' && (
                 <button
@@ -549,66 +599,6 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
           )}
         </div>
       </div>
-
-      {/* Find Bar */}
-      {showFind && (
-        <div className="bg-bg-secondary border-b border-bg-secondary px-4 py-2">
-          <div className="max-w-4xl mx-auto flex items-center gap-2">
-            <input
-              type="text"
-              value={findQuery}
-              onChange={(e) => {
-                setFindQuery(e.target.value);
-                // Clear previous highlights
-                if (editor) {
-                  clearAllHighlights(editor);
-                }
-                // Highlight matches as user types
-                if (editor && e.target.value) {
-                  highlightSearchResults(editor, e.target.value);
-                }
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && editor && findQuery) {
-                  highlightSearchResults(editor, findQuery);
-                }
-                if (e.key === 'Escape') {
-                  if (editor) {
-                    clearAllHighlights(editor);
-                  }
-                  setShowFind(false);
-                  setFindQuery('');
-                }
-              }}
-              placeholder="Search in note..."
-              className="flex-1 px-3 py-2 bg-bg-primary border border-text-secondary rounded text-text-primary focus:outline-none focus:border-text-primary"
-              autoFocus
-            />
-            <button
-              onClick={() => {
-                if (editor && findQuery) {
-                  highlightSearchResults(editor, findQuery);
-                }
-              }}
-              className="px-4 py-2 bg-bg-primary text-text-primary rounded hover:bg-bg-secondary"
-            >
-              Find
-            </button>
-            <button
-              onClick={() => {
-                if (editor) {
-                  clearAllHighlights(editor);
-                }
-                setShowFind(false);
-                setFindQuery('');
-              }}
-              className="px-4 py-2 text-text-secondary hover:text-text-primary"
-            >
-              ✕
-            </button>
-          </div>
-        </div>
-      )}
 
       {/* Editor */}
       <div className="max-w-4xl mx-auto">
