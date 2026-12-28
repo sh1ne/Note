@@ -26,9 +26,9 @@ export default function BottomNav({ tabs, activeTabId, onTabClick, onCreateNote 
           onClick={onCreateNote}
           aria-label="Create new note"
           title="Create note"
-          className="flex h-12 items-center justify-center"
+          className="flex h-11 items-center justify-center"
         >
-          <span className="grid place-items-center bg-green-600 text-white rounded-xl w-9 h-9 text-2xl leading-none">
+          <span className="grid place-items-center bg-green-600 text-white rounded-xl w-8 h-8 text-2xl leading-none">
             +
           </span>
         </button>
@@ -39,7 +39,7 @@ export default function BottomNav({ tabs, activeTabId, onTabClick, onCreateNote 
             onClick={() => onTabClick(tab.id)}
             aria-current={activeTabId === tab.id ? 'page' : undefined}
             className={
-              'min-w-0 h-12 flex flex-col justify-center items-center rounded-xl gap-1 hover:bg-bg-secondary ' +
+              'min-w-0 h-11 flex flex-col justify-center items-center rounded-lg gap-0.5 hover:bg-bg-secondary ' +
               (activeTabId === tab.id ? 'bg-bg-secondary text-text-primary' : 'text-text-secondary')
             }
           >

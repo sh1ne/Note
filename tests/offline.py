@@ -138,7 +138,7 @@ def extended(a,b):
     photos(b,4)
     print('PASS pasting and dropping pictures and authenticated sync')
     tab(b,'More')
-    b.locator('summary').filter(has_text='Backup & sync').click()
+    b.locator('summary').filter(has_text='Backups').click()
     with b.expect_download() as download:
         b.get_by_text('Download Backup',exact=True).click()
     data=json.loads(download.value.path().read_text())
@@ -272,6 +272,8 @@ def extended(a,b):
     a.get_by_text('Select All',exact=True).click()
     a.get_by_role('button',name='Delete (3)',exact=True).click()
     a.get_by_role('button',name='Delete',exact=True).click()
+    expect(a.get_by_text('3 notes moved to Trash',exact=True)).to_be_visible()
+    synced(a)
     expect(a.get_by_text('No notes yet.',exact=False)).to_be_visible()
     tab(a,'More')
     a.get_by_role('button',name='Trash',exact=True).click()
@@ -279,8 +281,41 @@ def extended(a,b):
     a.get_by_title('Permanently delete',exact=True).first.click()
     a.get_by_role('button',name='Delete Permanently',exact=True).click()
     expect(a.get_by_title('Restore note')).to_have_count(2)
-    a.get_by_role('button',name='✕',exact=True).first.click()
-    print('PASS bulk move to Trash and permanent removal of a disposable note')
+    empty = a.get_by_role('button',name='Empty Trash',exact=True)
+    empty.click()
+    dialog = a.get_by_role('alertdialog')
+    expect(dialog).to_contain_text('all 2 notes')
+    expect(dialog).to_contain_text('cannot be undone')
+    dialog.get_by_role('button',name='Cancel').click()
+    expect(a.get_by_title('Restore note')).to_have_count(2)
+    # A confirmation on one device must not remove a note restored from another.
+    empty.click()
+    tab(b,'More')
+    b.get_by_role('button',name='Trash',exact=True).click()
+    expect(b.get_by_title('Restore note')).to_have_count(2)
+    b.get_by_title('Restore note').first.click()
+    expect(b.get_by_title('Restore note')).to_have_count(1)
+    b.get_by_role('button',name='✕',exact=True).click()
+    dialog.get_by_role('button',name='Delete All Forever',exact=True).click()
+    expect(a.get_by_text('Could not confirm every change.',exact=False)).to_be_visible()
+    a.get_by_role('button',name='✕',exact=True).click()
+    tab(a,'All Notes')
+    expect(a.locator('input[type=checkbox]')).to_have_count(1)
+    a.get_by_title('Delete note',exact=True).click()
+    a.get_by_role('button',name='Delete',exact=True).click()
+    expect(a.get_by_text('1 note moved to Trash',exact=True)).to_be_visible()
+    tab(a,'More')
+    a.get_by_role('button',name='Trash',exact=True).click()
+    expect(a.get_by_title('Restore note')).to_have_count(2)
+    empty.click()
+    dialog.get_by_role('button',name='Delete All Forever',exact=True).click()
+    expect(a.get_by_text('Trash is empty',exact=True)).to_be_visible()
+    expect(empty).to_have_count(0)
+    a.get_by_role('button',name='✕',exact=True).click()
+    b.get_by_role('button',name='Trash',exact=True).click()
+    expect(b.get_by_text('Trash is empty',exact=True)).to_be_visible()
+    b.get_by_role('button',name='✕',exact=True).click()
+    print('PASS bulk sync, Trash cancellation, stale confirmation, restore and empty on two devices')
     a.evaluate('''()=>{const orig=Date.now;Date.now=()=>orig()+310000;document.dispatchEvent(new Event('visibilitychange'))}''')
     expect(a.locator('[name=phrase]')).to_be_visible()
     expect(a.get_by_placeholder('Search notes...')).to_have_count(0)
@@ -289,15 +324,15 @@ def extended(a,b):
 
 
 def mobile_layout(page):
-    import re
-    expect(page.locator('time')).to_have_text(re.compile(r'Edited .+ \d{1,2}:\d{2} (AM|PM)'))
+    expect(page.locator('time')).to_have_count(0)
     expect(page.locator('nav button')).to_have_count(7)
     original = page.viewport_size
     for width in (320, 375, 390, 430):
         page.set_viewport_size({'width':width,'height':812})
         boxes = page.locator('nav button').evaluate_all('els=>els.map(el=>el.getBoundingClientRect().toJSON())')
-        assert boxes[0]['left'] >= 12 and boxes[-1]['right'] <= width-11
-        assert all(x['height'] >= 44 and x['bottom'] <= 801 for x in boxes)
+        assert boxes[0]['left'] >= 5 and boxes[-1]['right'] <= width-5
+        assert all(x['height'] >= 44 and x['bottom'] <= 811 for x in boxes)
+        assert page.locator('nav').bounding_box()['height'] <= 51
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
     page.set_viewport_size(original)
     top = page.locator('.tiptap').bounding_box()['y']
@@ -310,7 +345,60 @@ def mobile_layout(page):
         assert abs(page.locator('.tiptap').bounding_box()['y'] - top) < 2
     page.locator('.tiptap').tap(position={'x':10,'y':10})
     assert abs(page.locator('.tiptap').bounding_box()['y'] - top) < 2
-    print('PASS phone edges at four widths, time, tap, Find and Share without editor jumps')
+    print('PASS compact phone nav at four widths, tap, Find and Share without editor jumps')
+
+def caret_and_keyboard(page):
+    page.get_by_role('button', name='Create new note', exact=True).first.tap()
+    expect(page.locator('h1')).to_contain_text('Note')
+    synced(page)
+    editor=page.locator('.tiptap')
+    surface=page.locator('.writing-surface')
+    async_status=page.get_by_role('status').first
+    original=page.viewport_size
+    top=editor.bounding_box()['y']
+    def tap_bottom():
+        box=surface.bounding_box()
+        page.touchscreen.tap(int(box['width']*0.65),int(box['y']+box['height']-32))
+        assert page.evaluate("document.activeElement.isContentEditable")
+    tap_bottom()
+    page.keyboard.type('ABCD1234')
+    expect(async_status).to_have_text('Syncing…')
+    synced(page)
+    assert abs(editor.bounding_box()['y']-top)<2
+    # A click below text must append without a stray newline or another draft.
+    editor.evaluate('e=>e.blur()')
+    tap_bottom()
+    page.keyboard.type('Z')
+    expect(editor).to_have_text('ABCD1234Z')
+    # Tap between D and 1, inside a single existing run of text.
+    x,y=editor.evaluate("""e=>{
+        const r=document.createRange();
+        r.setStart(e.querySelector('p').firstChild,4);
+        r.collapse(true);
+        const b=r.getBoundingClientRect();
+        return [b.x,b.y+b.height/2];
+    }""")
+    page.touchscreen.tap(round(x),round(y))
+    page.keyboard.type('X')
+    expect(editor).to_have_text('ABCDX1234Z')
+    page.set_viewport_size({'width':390, 'height':410})
+    page.wait_for_function("()=>Math.abs(document.querySelector('.book-frame').getBoundingClientRect().height-410)<2")
+    assert abs(editor.bounding_box()['y']-top)<2
+    assert page.evaluate("window.scrollY===0")
+    assert page.locator('.notebook-header').bounding_box()['y'] < 2
+    tap_bottom()
+    for i in range(16):
+        page.keyboard.press('Enter')
+        page.keyboard.insert_text('Line '+str(i))
+    synced(page)
+    assert page.locator('.editor-scroll').evaluate('e=>e.scrollTop')>0
+    for title in ['Back','Undo','Redo','Share Note','Find']:
+        box = page.get_by_title(title,exact=True).bounding_box()
+        assert 0 <= box['y'] < 58
+    assert page.evaluate("window.scrollY===0")
+    page.set_viewport_size(original)
+    print('PASS blank tap, exact in-text caret, save transitions, keyboard resize and pinned actions')
+
 
 def webkit_smoke(pw):
     import time
@@ -364,10 +452,11 @@ def webkit_smoke(pw):
             print('PASS WebKit and Chromium sync in both directions with four photos')
         finally:
             desktop.close()
+        caret_and_keyboard(p)
         tab(p,'More')
         expect(p.get_by_text('Delete All Notes')).to_have_count(0)
         expect(p.locator('summary')).to_have_count(3)
-        p.get_by_text('Lock now',exact=True).tap()
+        p.get_by_text('Lock notes',exact=True).tap()
         expect(p.locator('[name=phrase]')).to_be_visible()
         expect(p.locator('nav')).to_have_count(0)
         assert not errors, errors
@@ -482,7 +571,7 @@ def run(pw, profile):
         replace(b, 'Keep my latest sentence')
         expect(b.get_by_role('status').first).to_have_text('On device')
         tab(b, 'More')
-        b.locator('summary').filter(has_text='Backup & sync').click()
+        b.locator('summary').filter(has_text='Backups').click()
         expect(b.get_by_text('Download Backup', exact=True)).to_be_visible()
         with b.expect_download() as export:
             b.get_by_text('Download Backup', exact=True).click()
@@ -494,10 +583,11 @@ def run(pw, profile):
         assert len(exported['notebooks'][0]['notes'])==6
         print('PASS offline home launch and JSON backup includes device edits')
         phone.set_offline(False)
-        b.get_by_text('Sync Now', exact=True).click()
+        expect(b.get_by_text('Sync Now', exact=True)).to_have_count(0)
         tab(a, 'Scratch')
         expect(a.locator('.tiptap')).to_have_text('Keep my latest sentence')
-        expect(b.get_by_text('All changes saved', exact=True)).to_be_visible()
+        expect(b.get_by_text('Offline', exact=True)).to_have_count(0)
+        assert not stored(b,'syncQueue')
         b.get_by_text('Sign Out', exact=True).click()
         expect(b.locator('#email')).to_be_visible()
         b.goto(URL + '/base/now')
@@ -508,7 +598,7 @@ def run(pw, profile):
         unlock(b)
         expect(b.locator('h1')).to_have_text('Now')
         expect(b.locator('.tiptap')).to_have_text('Offline text.')
-        print('PASS manual sync, sign out, sign back in through saved shortcut')
+        print('PASS automatic reconnection, sign out, sign back in through saved shortcut')
         # Append a real editor change exactly as the preceding upload starts.
         b.evaluate('''() => window.addEventListener('note-syncing', () => {
           const editor = document.querySelector('.tiptap');
@@ -531,7 +621,7 @@ def run(pw, profile):
         synced(b)
         expect(a.locator('.tiptap')).to_have_text('Belongs only to the first account')
         tab(b,'More')
-        b.get_by_text('Lock now',exact=True).click()
+        b.get_by_text('Lock notes',exact=True).click()
         expect(b.locator('.tiptap')).to_have_count(0)
         unlock(b,wrong=True)
         b.get_by_text('Sign Out',exact=True).click()

@@ -14,7 +14,9 @@ import {
   deleteNotebook,
   updateUserPreferences,
 } from '@/lib/firebase/firestore';
-import { Notebook, Note } from '@/lib/types';
+import TrashDialog from './TrashDialog';
+import { usePendingSync } from '@/components/common/SyncStatus';
+import { Notebook } from '@/lib/types';
 import { useEffect, useState } from 'react';
 
 import ConfirmDialog from '@/components/common/ConfirmDialog';
@@ -31,7 +33,7 @@ import { backup } from '@/lib/firebase/storage';
 const icons = {
   Notebooks: 'M5 3h13a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H5zM9 3v18M3 7h3M3 12h3M3 17h3',
   Appearance: 'M3 18 9 5l6 13M5 14h8M16 10c5-2 5 1 5 4v4m0-4c-8-1-6 7 0 3',
-  'Backup & sync': 'M7 18a5 5 0 0 1-.9-9.9A6.2 6.2 0 0 1 18 9a4.5 4.5 0 0 1 0 9M12 12v9m-3-3 3 3 3-3',
+  'Backups': 'M7 18a5 5 0 0 1-.9-9.9A6.2 6.2 0 0 1 18 9a4.5 4.5 0 0 1 0 9M12 12v9m-3-3 3 3 3-3',
   Trash: 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7',
   Lock: 'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3',
 };
@@ -57,7 +59,7 @@ function Section({
   children,
   hint,
 }: {
-  title: 'Notebooks' | 'Appearance' | 'Backup & sync';
+  title: 'Notebooks' | 'Appearance' | 'Backups';
   children: React.ReactNode;
   hint?: string;
 }) {
@@ -95,19 +97,10 @@ export default function MorePage() {
     currentName: string;
   } | null>(null);
   const [notebookNameInput, setNotebookNameInput] = useState('');
-  const [deletedNotes, setDeletedNotes] = useState<Note[]>([]);
   const [fontSize, setFontSize] = useState<'small' | 'medium' | 'large'>('medium');
-  const [isOnline, setIsOnline] = useState(navigator.onLine);
-  const [waiting, setWaiting] = useState<number | null>(null);
-  const [syncing, setSyncing] = useState(false);
+  const { online: isOnline, status } = usePendingSync();
   const [exporting, setExporting] = useState(false);
-  const [syncError, setSyncError] = useState(false);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' | 'info' } | null>(null);
-  const [showDeletePermanentConfirm, setShowDeletePermanentConfirm] = useState<{
-    noteId: string;
-    noteTitle: string;
-  } | null>(null);
-
   // Use tabs for bottom navigation
   const { tabs, activeTabId, setActiveTabId, getTabById } = useTabs({
     notebookId: notebookId || '',
@@ -122,32 +115,9 @@ export default function MorePage() {
 
   useEffect(() => {
     if (!user) return;
-    let live = true;
-    const refresh = async () => {
-      setIsOnline(navigator.onLine);
-      try {
-        const count = (await getSyncQueue(user.uid)).length;
-        if (live) {
-          setWaiting(count);
-          if (!count) setSyncError(false);
-        }
-      } catch {
-        if (live) setSyncError(true);
-      }
-    };
-    const failed = () => setSyncError(true);
-    const events = ['note-synced', 'note-queued', 'offline', 'online'];
-    events.forEach((event) => window.addEventListener(event, refresh));
-    window.addEventListener('note-sync-error', failed);
-    void refresh();
     void loadNotebooks();
     const size = localStorage.getItem('fontSize');
     if (size === 'small' || size === 'large' || size === 'medium') setFontSize(size);
-    return () => {
-      live = false;
-      events.forEach((event) => window.removeEventListener(event, refresh));
-      window.removeEventListener('note-sync-error', failed);
-    };
   }, [user]);
 
   async function downloadBackup() {
@@ -318,28 +288,12 @@ export default function MorePage() {
     }
   };
 
-  const status = !isOnline
-    ? 'Offline'
-    : syncError
-      ? 'Retrying'
-      : waiting === null
-        ? 'Checking'
-        : waiting
-          ? waiting + ' pending'
-          : 'All changes saved';
-
   return (
     <div className="notebook-page min-h-dvh bg-bg-primary text-text-primary">
       <main className="max-w-xl mx-auto px-5 py-6">
         <header className="flex items-center justify-between mb-6">
           <h1 className="text-3xl font-bold tracking-tight">More</h1>
-          <button
-            className="flex items-center gap-2 text-sm rounded-full bg-bg-secondary px-4 min-h-11"
-            onClick={() => window.dispatchEvent(new Event('noter-lock'))}
-          >
-            <Icon name="Lock" />
-            Lock now
-          </button>
+          {status !== 'Synced: Firebase' && <span className="text-sm text-text-secondary" role="status">{status}</span>}
         </header>
         <div className="more-list">
           <Section title="Notebooks">
@@ -457,67 +411,37 @@ export default function MorePage() {
               ))}
             </div>
           </Section>
-          <Section title="Backup & sync" hint={!isOnline || waiting || syncError ? status : undefined}>
-            <div className="flex justify-between items-center">
-              <span>{status}</span>
-              <button
-                className="px-3 min-h-11 bg-bg-primary rounded-xl disabled:opacity-50"
-                disabled={!isOnline || syncing}
-                onClick={async () => {
-                  setSyncing(true);
-                  try {
-                    await syncNow();
-                    if (user) setWaiting((await getSyncQueue(user.uid)).length);
-                  } catch {
-                    setSyncError(true);
-                  } finally {
-                    setSyncing(false);
-                  }
-                }}
-              >
-                {syncing ? 'Syncing…' : 'Sync Now'}
-              </button>
-            </div>
+          <Section title="Backups">
             <p className="text-text-secondary">
               {isOnline
-                ? 'Encrypted notes and pictures. Excludes Trash.'
-                : 'Offline copy only. Some notebooks and pictures may be missing.'}
+                ? 'Firebase syncs edits and deletions automatically. A backup keeps a separate encrypted copy of your notes and pictures. Trash is excluded.'
+                : 'Offline backups only include what’s on this device. Some notes and pictures may be missing.'}
             </p>
-            <button
-              className="bg-bg-primary rounded-xl w-full font-medium min-h-11"
-              onClick={downloadBackup}
-              disabled={exporting}
-            >
+            <button className="bg-bg-primary rounded-xl w-full font-medium min-h-11" onClick={downloadBackup} disabled={exporting}>
               {exporting ? 'Preparing…' : 'Download Backup'}
             </button>
-            <a
-              className="flex items-center justify-center min-h-11 underline underline-offset-4"
-              download="Noter-Backup-Reader.html"
-              href="/recover.html"
-            >
-              Download offline backup reader
-            </a>
+            <p className="text-text-secondary">Save the viewer once. It opens a backup with your passphrase even if Noter is unavailable.</p>
+            <a className="flex items-center justify-center min-h-11 underline underline-offset-4"
+              download="Noter-Backup-Reader.html" href="/recover.html">Download backup viewer</a>
           </Section>
           <button
             className="more-trash"
-            onClick={async () => {
+            onClick={() => {
               if (!navigator.onLine) return setToast({ message: 'Connect to open Trash.', type: 'info' });
-              try {
-                const { getDeletedNotes } = await import('@/lib/firebase/firestore');
-                setDeletedNotes(await getDeletedNotes(notebookId, user?.uid));
-                setShowDeletedNotes(true);
-              } catch {
-                setToast({ message: 'Could not load Trash.', type: 'error' });
-              }
+              setShowDeletedNotes(true);
             }}
           >
             <Icon name="Trash" />
             Trash
           </button>
         </div>
-        <button className="mt-6 px-1 min-h-11 text-text-secondary text-sm" onClick={handleLogout}>
-          Sign Out
-        </button>
+        <div className="mt-4 flex justify-between text-text-secondary text-sm">
+          <button className="flex items-center gap-2 min-h-11 px-1" title="Require your passphrase to reopen notes"
+            onClick={() => window.dispatchEvent(new Event('noter-lock'))}>
+            <Icon name="Lock" /> Lock notes
+          </button>
+          <button className="px-1 min-h-11" onClick={handleLogout}>Sign Out</button>
+        </div>
       </main>
       {/* Make Default Confirmation Dialog */}
       <ConfirmDialog
@@ -690,94 +614,8 @@ export default function MorePage() {
         </div>
       )}
 
-      {/* Deleted Notes Dialog */}
-      {showDeletedNotes && (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 backdrop-blur-sm">
-          <div className="bg-bg-secondary rounded-lg p-6 max-w-2xl w-full mx-4 border border-bg-secondary max-h-[80vh] overflow-hidden flex flex-col">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-semibold text-text-primary">
-                Deleted Notes ({deletedNotes.length})
-              </h3>
-              <button
-                onClick={() => {
-                  setShowDeletedNotes(false);
-                  setDeletedNotes([]);
-                }}
-                className="text-text-secondary hover:text-text-primary"
-              >
-                ✕
-              </button>
-            </div>
-            <div className="overflow-y-auto flex-1">
-              {deletedNotes.length === 0 ? (
-                <p className="text-text-secondary text-center py-8">No deleted notes found</p>
-              ) : (
-                <div className="space-y-2">
-                  {deletedNotes.map((note) => (
-                    <div key={note.id} className="p-3 bg-bg-primary rounded border border-bg-secondary">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="flex-1">
-                          <h4 className="font-semibold text-text-primary">{note.title || 'Untitled'}</h4>
-                          <p className="text-xs text-text-secondary mt-1">
-                            Deleted: {note.deletedAt?.toLocaleDateString()}{' '}
-                            {note.deletedAt?.toLocaleTimeString('en-US', {
-                              hour: 'numeric',
-                              minute: '2-digit',
-                              hour12: true,
-                            })}
-                          </p>
-                          {note.contentPlain && (
-                            <p className="text-xs text-text-secondary mt-1 line-clamp-2">
-                              {note.contentPlain.substring(0, 100)}...
-                            </p>
-                          )}
-                        </div>
-                        <div className="flex gap-2">
-                          <button
-                            onClick={async () => {
-                              try {
-                                const { restoreNote } = await import('@/lib/firebase/firestore');
-                                await restoreNote(note.id);
-                                // Remove from list
-                                setDeletedNotes(deletedNotes.filter((n) => n.id !== note.id));
-                                setToast({ message: 'Note restored successfully!', type: 'success' });
-                                setTimeout(() => setToast(null), 3000);
-                              } catch (error) {
-                                console.error('Error restoring note:', error);
-                                setToast({
-                                  message: 'Failed to restore note. Please try again.',
-                                  type: 'error',
-                                });
-                                setTimeout(() => setToast(null), 3000);
-                              }
-                            }}
-                            className="px-3 py-1 text-xs bg-green-600 hover:bg-green-700 text-white rounded transition-colors whitespace-nowrap"
-                            title="Restore note"
-                          >
-                            Restore
-                          </button>
-                          <button
-                            onClick={() => {
-                              setShowDeletePermanentConfirm({
-                                noteId: note.id,
-                                noteTitle: note.title || 'Untitled',
-                              });
-                            }}
-                            className="px-3 py-1 text-xs bg-red-600 hover:bg-red-700 text-white rounded transition-colors whitespace-nowrap"
-                            title="Permanently delete"
-                          >
-                            Delete
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      {showDeletedNotes && user && <TrashDialog notebookId={notebookId} uid={user.uid}
+        close={() => setShowDeletedNotes(false)} />}
 
       {/* Bottom Navigation */}
       {tabs.length > 0 && (
@@ -800,33 +638,6 @@ export default function MorePage() {
           }}
         />
       )}
-
-      {/* Permanent Delete Confirmation */}
-      <ConfirmDialog
-        isOpen={!!showDeletePermanentConfirm}
-        title="Permanently Delete Note"
-        message={`Are you sure you want to permanently delete "${showDeletePermanentConfirm?.noteTitle}"? This cannot be undone.`}
-        onConfirm={async () => {
-          if (!showDeletePermanentConfirm) return;
-          try {
-            const { permanentlyDeleteNote } = await import('@/lib/firebase/firestore');
-            await permanentlyDeleteNote(showDeletePermanentConfirm.noteId);
-            // Remove from list
-            setDeletedNotes(deletedNotes.filter((n) => n.id !== showDeletePermanentConfirm.noteId));
-            setToast({ message: 'Note permanently deleted.', type: 'success' });
-            setTimeout(() => setToast(null), 3000);
-            setShowDeletePermanentConfirm(null);
-          } catch (error) {
-            console.error('Error permanently deleting note:', error);
-            setToast({ message: 'Failed to delete note. Please try again.', type: 'error' });
-            setTimeout(() => setToast(null), 3000);
-            setShowDeletePermanentConfirm(null);
-          }
-        }}
-        onCancel={() => setShowDeletePermanentConfirm(null)}
-        confirmText="Delete Permanently"
-        cancelText="Cancel"
-      />
 
       <Toast
         message={toast?.message || ''}

@@ -191,26 +191,26 @@ body:not([data-font-size]) {
 
 ::highlight(note-match) { color: black; background-color: #fbbf24; }
 
-/* Include space for the home indicator even when standalone Safari reports 0. */
+/* Keep the buttons within the rounded edges without a second row of padding. */
 :root {
-  --noter-bottom: max(12px, env(safe-area-inset-bottom, 0px));
+  --noter-bottom: max(2px, calc(env(safe-area-inset-bottom, 0px) - 9px));
   --noter-top: env(safe-area-inset-top, 0px);
-  --noter-left: max(12px, env(safe-area-inset-left, 0px));
-  --noter-right: max(12px, env(safe-area-inset-right, 0px));
+  --noter-left: max(6px, env(safe-area-inset-left, 0px));
+  --noter-right: max(6px, env(safe-area-inset-right, 0px));
 }
 body { padding: var(--noter-top) env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px); }
-[data-bottom-nav] { padding: 6px var(--noter-right) var(--noter-bottom) var(--noter-left); }
-.notebook-page { padding-bottom: calc(72px + var(--noter-bottom)); }
+[data-bottom-nav] { padding: 2px var(--noter-right) var(--noter-bottom) var(--noter-left); }
+.notebook-page { padding-bottom: calc(56px + var(--noter-bottom)); }
 .notebook-header { top: var(--noter-top); }
 .notebook-header::before {
   content: ''; position: absolute; left: 0; right: 0; bottom: 100%;
   height: var(--noter-top); background: var(--bg-primary);
 }
-html { scroll-padding-block: calc(110px + var(--noter-top)) calc(72px + var(--noter-bottom)); }
+html { scroll-padding-block: calc(110px + var(--noter-top)) calc(56px + var(--noter-bottom)); }
 @media (max-width: 767px) {
   input, textarea, select { font-size: max(16px, 1em); }
   body[data-font-size="small"] .tiptap { font-size: 16px; }
-  .tiptap { min-height: 160px; }
+
   .editor-toolbar button { min-width: 32px; min-height: 36px; }
 }
 @media (max-width: 360px) {
@@ -231,3 +231,48 @@ html { scroll-padding-block: calc(110px + var(--noter-top)) calc(72px + var(--no
 }
 .more-trash::after { margin-left: auto; }
 .more-item[open] > summary::after { transform: rotate(135deg); }
+
+
+/* Keep keyboard resizing and editing inside the visible area on iOS. */
+html:has(.editor-shell), body:has(.editor-shell) { overflow: hidden; }
+.book-frame:has(.editor-shell) {
+  display: flex;
+  flex-direction: column;
+  position: fixed;
+  top: var(--visible-top, 0px);
+  left: env(safe-area-inset-left, 0px);
+  right: env(safe-area-inset-right, 0px);
+  height: var(--visible-height, 100dvh);
+  padding-top: var(--noter-top);
+}
+.editor-shell, .editor-body, .editor-document {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+.editor-shell .notebook-header { top: 0; }
+.editor-scroll {
+  min-height: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scroll-padding-top: 48px;
+  scroll-padding-bottom: 8px;
+  overflow-anchor: none;
+}
+.editor-scroll > :first-child { flex-shrink: 0; }
+.editor-body, .editor-document { flex: 1 0 auto; width: 100%; }
+.writing-surface { flex: 1 0 auto; cursor: text; }
+.editor-shell [data-bottom-nav] {
+  position: relative;
+  flex-shrink: 0;
+  padding-left: 6px;
+  padding-right: 6px;
+}
+.keyboard-up [data-bottom-nav] { padding-bottom: 1px; }
+@media (max-height: 480px) {
+  .keyboard-up [data-bottom-nav] { display: none; }
+}

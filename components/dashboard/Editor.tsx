@@ -3,7 +3,7 @@
 import { useEffect, useState, useRef } from 'react';
 import { navigate as router } from '@/lib/navigation';
 import { useAuth } from '@/contexts/AuthContext';
-import { deleteNote } from '@/lib/firebase/firestore';
+import SyncStatus from '@/components/common/SyncStatus';
 import { Note } from '@/lib/types';
 import { useBook } from './Book';
 import RichTextEditor from '@/components/editor/RichTextEditor';
@@ -59,7 +59,7 @@ export default function EditorPage() {
 
 function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug: string}) {
   const { user } = useAuth();
-  const { notebookId, fresh } = useBook();
+  const { notebookId, fresh, moveToTrash } = useBook();
   const { note, status, setEditor, saveNote, handleContentChange, handleTitleChange, retry } = useNote(initialNote, fresh);
   const content = note.content;
   const plainText = note.contentPlain;
@@ -73,6 +73,24 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
   const [showShareMenu, setShowShareMenu] = useState(false);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' | 'info' } | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [uploads, setUploads] = useState(0);
+  async function addPhoto(file: File, size = 'auto') {
+    if (!user || !editor || editor.isDestroyed) return;
+    setUploads(n => n + 1);
+    try {
+      const { uploadImage } = await import('@/lib/firebase/storage');
+      const src = await uploadImage(file, user.uid, initialNote.id);
+      if (editor.isDestroyed) return;
+      const attrs = size === 'auto' ? { src } : { src, width: size };
+      if (!editor.chain().focus(undefined, {scrollIntoView: false}).setImage(attrs).run())
+        throw Error('Could not insert photo.');
+      await saveNote();
+    } catch {
+      setToast({ message: 'Could not add the photo. Connect and try a JPEG or PNG under 25 MB.', type: 'error' });
+    } finally {
+      setUploads(n => n - 1);
+    }
+  }
   const findRef = useRef<HTMLInputElement>(null);
   function closePanels() {
     clearAllHighlights(null);
@@ -121,45 +139,49 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
     }
   };
 
+  function canLeave() {
+    if (!uploads) return true;
+    setToast({message: 'Wait for the photo to finish saving.', type: 'info'});
+    return false;
+  }
   const handleTabClick = async (id: string) => {
+    if (!canLeave()) return;
     const tab = tabs.find(t => t.id === id);
     if (tab && tab.id !== activeTabId && await saveNote()) navigateToTab(tab);
   };
   const handleCreateNote = async () => {
-    if (!user || !await saveNote()) return;
+    if (!canLeave() || !user || !await saveNote()) return;
     try { await newNote(notebookSlug, notebookId, user.uid); }
     catch { setToast({message: 'Could not save a new note on this device.', type: 'error'}); }
   };
-  const handleBack = async () => { if (await saveNote()) router.back(); };
+  const handleBack = async () => { if (canLeave() && await saveNote()) router.back(); };
 
   const handleDelete = () => {
-    if (!note) return;
+    if (!note || !canLeave()) return;
     setShowDeleteConfirm(true);
   };
 
   const handleDeleteConfirm = async () => {
     if (!note) return;
-    try {
-      setIsDeleting(true);
-      await deleteNote(note.id);
-      setShowDeleteConfirm(false);
+    setIsDeleting(true);
+    setShowDeleteConfirm(false);
+    const originalPath = location.href;
+    if (await moveToTrash([note]) && location.href === originalPath)
       router.replace('/' + notebookSlug + '?view=all-notes');
-    } catch (error) {
-      setToast({message: 'Connect and sync this note before deleting it.', type: 'error'});
-      setShowDeleteConfirm(false);
-      setIsDeleting(false);
-    }
+    else setIsDeleting(false);
   };
 
-  if (isDeleting) return <LoadingSpinner message="Deleting note…" />;
+  if (isDeleting) return <LoadingSpinner message="Moving to Trash…" />;
 
-  const edited = note.updatedAt.toLocaleString('en-US', {
-    month: 'numeric', day: 'numeric', year: '2-digit',
-    hour: 'numeric', minute: '2-digit', hour12: true,
-  });
+  const feedback = status === 'Not saved' ? status :
+    !isOnline ? (status === 'Saving' ? 'Saving…' : 'On device') :
+    uploads > 0 ? 'Saving photo…' :
+    status === 'On device' ? 'Syncing…' :
+    status === 'Saving' ? 'Saving…' :
+    status === 'Synced' ? 'Synced: Firebase' : status;
 
   return (
-    <div className="min-h-screen bg-bg-primary text-text-primary notebook-page">
+    <div className="editor-shell bg-bg-primary text-text-primary">
       {status === 'Not saved' ? (
         <div role="alert" className="p-3 bg-red-900 text-white">
           Unable to save. Keep this tab open and copy your text.
@@ -169,7 +191,7 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
         <p className="p-2 text-center text-xs text-amber-200">Offline · Changes will sync when connected</p>
       )}
       {/* Header Bar */}
-      <div className={`sticky notebook-header bg-bg-primary border-b border-bg-secondary ${showFind || showShareMenu ? 'z-[60]' : 'z-20'}`}>
+      <div className={`relative shrink-0 notebook-header bg-bg-primary border-b border-bg-secondary ${showFind || showShareMenu ? 'z-[60]' : 'z-20'}`}>
         <div className="flex items-center justify-between py-2 px-1.5 sm:px-4">
           <div className="flex items-center sm:gap-1">
             <button
@@ -185,7 +207,7 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
             <button
               onClick={() => {
                 if (editor) {
-                  editor.chain().focus().undo().run();
+                  editor.chain().focus(undefined, { scrollIntoView: false }).undo().run();
                 }
               }}
               disabled={editor && !editor.can().undo()}
@@ -201,7 +223,7 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
             <button
               onClick={() => {
                 if (editor) {
-                  editor.chain().focus().redo().run();
+                  editor.chain().focus(undefined, { scrollIntoView: false }).redo().run();
                 }
               }}
               disabled={editor && !editor.can().redo()}
@@ -216,9 +238,7 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
             </button>
           </div>
           <div className="flex-1 flex items-center justify-center">
-            <span role="status" className="text-center text-xs text-text-secondary leading-tight">
-              {status === 'On device' && isOnline ? 'Sync pending' : status === 'Synced' ? 'Synced: Firebase' : status}
-            </span>
+            <SyncStatus status={feedback} />
           </div>
           <div className="flex items-center">
             {/* Image Upload Button */}
@@ -284,24 +304,8 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
                     return;
                   }
 
-                  try {
-                    const { uploadImage } = await import('@/lib/firebase/storage');
-                    const imageUrl = await uploadImage(file, user.uid, initialNote.id);
-
-                    if (editor.isDestroyed) return;
-                    if (selectedSize === 'auto') {
-                      editor.chain().focus().setImage({ src: imageUrl }).run();
-                    } else {
-                      editor.chain().focus().setImage({ src: imageUrl, width: selectedSize }).run();
-                    }
-
-                    await saveNote();
-                  } catch (error) {
-                    setToast({ message: 'Could not add the photo. Connect and try a JPEG or PNG under 25 MB.', type: 'error' });
-                  } finally {
-                    // Clean up file input
-                    fileInput.remove();
-                  }
+                  fileInput.remove();
+                  await addPhoto(file, selectedSize);
                 };
 
                 // Handle cancellation
@@ -546,8 +550,8 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
         cancelText="Cancel"
       />
 
-      {/* Note Title and Date */}
-      <div className="bg-bg-secondary border-b border-bg-secondary px-4 py-3">
+      <div className="editor-scroll">
+      <div className="bg-bg-secondary border-b border-bg-secondary px-4 py-2">
         <div className="max-w-4xl mx-auto">
           {isEditingTitle ? (
             <input
@@ -580,7 +584,6 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
               >
                 {note.title || 'Untitled Note'}
               </h1>
-              <time className="text-xs text-text-secondary" dateTime={note.updatedAt.toISOString()}>Edited {edited}</time>
             </div>
               {note.tabId && note.tabId !== 'staple' && (
                 <button
@@ -601,10 +604,9 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
       </div>
 
       {/* Editor */}
-      <div className="max-w-4xl mx-auto">
+      <div className="editor-body max-w-4xl mx-auto">
         <RichTextEditor
-          userId={user?.uid}
-          noteId={initialNote?.id}
+          onPhoto={addPhoto}
           content={content}
           onChange={handleContentChange}
           placeholder="Start writing..."
@@ -612,8 +614,9 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
             setEditor(ed);
             setEditorState(ed);
           }}
-          onCreateNote={handleCreateNote}
         />
+      </div>
+
       </div>
 
       {/* Bottom Navigation */}

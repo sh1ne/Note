@@ -44,10 +44,11 @@ The live site is [Noter](https://noter.ryankrajniak.com/) with [Now](https://not
 - [ ] Test signed-out access, incorrect passphrase, manual lock, idle lock and sign-out.
 - [ ] Verify encrypted records contain no readable notebook name, title, note body or image link.
 - [ ] Verify the Home Screen icon from Safari opens Now in the default notebook, including after changing the default.
-- [ ] Open Now from Safari and the installed app. Time the launch and unlock separately. After Lock now, confirm that AutoFill offers the passphrase and that the email login is still separate.
-- [ ] Check + and More in portrait and landscape. Dismiss Find and Share by tapping outside each. Check scroll position, keyboard behavior and the 12-hour edit time.
+- [ ] Open Now from Safari and the installed app. Time the launch and unlock separately. After Lock notes, confirm that AutoFill offers the passphrase and that the email login is still separate.
+- [ ] Check + and More in portrait and landscape. Dismiss Find and Share by tapping outside each. Tap below text, then tap inside a word. Verify caret position and that the action bar stays visible with the keyboard open.
 - [ ] Verify text and pictures on desktop, iPhone Safari and the installed web app. Check a camera photo and a screenshot in both directions.
 - [ ] Edit offline, wait for On device, close the app, reopen and unlock offline. Reconnect with the app open. Check for exactly one updated note.
 - [ ] Confirm simultaneous edits produce a conflict copy and preserve both versions.
-- [ ] Check lists, formatting, search, Trash, restore, theme, font, notebook management and an encrypted export opened in the offline reader.
+- [ ] Check lists, formatting, search, theme, font, notebook management and an encrypted export opened in the offline viewer.
+- [ ] Check the save indicator with a text edit and a photo. Delete disposable notes from All Notes, verify the confirmed count, then restore one from another device. Cancel Empty Trash and confirm all remaining notes are still there. Only test permanent deletion with disposable records in isolation.
 - [ ] If any release fails, keep local copies intact. Revert app commits only to a compatible encrypted build. Do not relax permission rules to recover access.

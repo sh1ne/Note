@@ -396,30 +396,6 @@ export async function getNotes(notebookId: string, tabId: string | undefined, us
   return notes.filter(n => !tabId || n.tabId === tabId).sort((a,b) => b.updatedAt.getTime() - a.updatedAt.getTime());
 }
 
-export const deleteNote = async (noteId: string) => {
-  const { isPending, getDB } = await import('../utils/localStorage');
-  if (!navigator.onLine || await isPending(noteId)) throw Error('Sync this note before deleting it.');
-  const noteRef = doc(db, 'noterNotes', noteId);
-  await updateDoc(noteRef, {
-    deletedAt: Timestamp.now(),
-  });
-  const database = await getDB();
-  const tx = database.transaction(['notes','syncQueue'], 'readwrite');
-  if (!(await tx.objectStore('syncQueue').getKey(noteId))) await tx.objectStore('notes').delete(noteId);
-  await tx.done;
-};
-
-export const restoreNote = async (noteId: string) => {
-  const noteRef = doc(db, 'noterNotes', noteId);
-  await updateDoc(noteRef, {
-    deletedAt: null,
-  });
-};
-
-export const permanentlyDeleteNote = async (noteId: string) => {
-  await deleteDoc(doc(db, 'noterNotes', noteId));
-};
-
 /**
  * Delete ALL notes for a user (use with caution!)
  */
@@ -500,10 +476,10 @@ export const getDeletedNotes = async (
   }
   
   const q = query(collection(db, 'noterNotes'), ...constraints);
-  const snapshot = await getDocs(q);
+  const snapshot = await getDocsFromServer(q);
   const allNotes = snapshot.docs.map(readNote);
   // Filter for deleted notes (deletedAt is not null)
-  const deletedNotes = allNotes.filter((n) => n.deletedAt !== null);
+  const deletedNotes = allNotes.filter((n) => n.deletedAt !== null && n.tabId !== 'staple');
   
   // Sort client-side by deletion date (most recent first)
   return deletedNotes.sort((a, b) => {

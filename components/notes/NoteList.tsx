@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { Note } from '@/lib/types';
-import { deleteNote } from '@/lib/firebase/firestore';
+import { useBook } from '@/components/dashboard/Book';
 import { photoID, pictureURL } from '@/lib/firebase/storage';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 
@@ -30,16 +30,15 @@ function Thumbnail({src}:{src:string}) {
 
 interface NoteListProps {
   notes: Note[];
-  notebookId: string;
   onNoteClick: (note: Note) => void;
-  onNoteDeleted?: () => void;
 }
 
-export default function NoteList({ notes, onNoteClick, onNoteDeleted }: NoteListProps) {
+export default function NoteList({ notes, onNoteClick }: NoteListProps) {
   const custom = notes.filter(n=>n.tabId!=='staple');
-  const [deleteConfirm, setDeleteConfirm] = useState<{ noteId: string; noteTitle: string } | null>(null);
+  const { moving, moveToTrash } = useBook();
+  const [selection, confirm] = useState<Note[]>([]);
   const [selectedNotes, setSelectedNotes] = useState<Set<string>>(new Set());
-  const [bulkDeleteConfirm, setBulkDeleteConfirm] = useState(false);
+
 
   if (notes.length === 0) {
     return (
@@ -83,26 +82,6 @@ export default function NoteList({ notes, onNoteClick, onNoteDeleted }: NoteList
     return text.length > 100 ? text.substring(0, 100) + '...' : text;
   };
 
-  const handleDeleteClick = (e: React.MouseEvent, noteId: string, noteTitle: string) => {
-    e.stopPropagation(); // Prevent triggering note click
-    setDeleteConfirm({ noteId, noteTitle });
-  };
-
-  const handleDeleteConfirm = async () => {
-    if (!deleteConfirm) return;
-    try {
-      await deleteNote(deleteConfirm.noteId);
-      setDeleteConfirm(null);
-      if (onNoteDeleted) {
-        onNoteDeleted();
-      }
-    } catch (error) {
-      console.error('Error deleting note:', error);
-      alert('Failed to delete note');
-      setDeleteConfirm(null);
-    }
-  };
-
   const toggleNoteSelection = (noteId: string, e: React.MouseEvent) => {
     e.stopPropagation();
     setSelectedNotes((prev) => {
@@ -121,27 +100,6 @@ export default function NoteList({ notes, onNoteClick, onNoteDeleted }: NoteList
       setSelectedNotes(new Set());
     } else {
       setSelectedNotes(new Set(custom.map((n) => n.id)));
-    }
-  };
-
-  const handleBulkDelete = async () => {
-    if (selectedNotes.size === 0) return;
-    setBulkDeleteConfirm(true);
-  };
-
-  const handleBulkDeleteConfirm = async () => {
-    try {
-      const deletePromises = Array.from(selectedNotes).map((noteId) => deleteNote(noteId));
-      await Promise.all(deletePromises);
-      setSelectedNotes(new Set());
-      setBulkDeleteConfirm(false);
-      if (onNoteDeleted) {
-        onNoteDeleted();
-      }
-    } catch (error) {
-      console.error('Error deleting notes:', error);
-      alert('Failed to delete some notes');
-      setBulkDeleteConfirm(false);
     }
   };
 
@@ -167,7 +125,8 @@ export default function NoteList({ notes, onNoteClick, onNoteDeleted }: NoteList
           </span>
           <div className="flex items-center gap-2">
             <button
-              onClick={handleBulkDelete}
+              disabled={moving}
+              onClick={() => confirm(custom.filter(n => selectedNotes.has(n.id)))}
               className="px-3 py-1 text-sm bg-red-600 hover:bg-red-700 text-white rounded transition-colors"
             >
               Delete ({selectedNotes.size})
@@ -236,7 +195,7 @@ export default function NoteList({ notes, onNoteClick, onNoteDeleted }: NoteList
               {/* Delete button in top right - only show when not in selection mode */}
               {!hasSelection && note.tabId !== 'staple' && (
             <button
-              onClick={(e) => handleDeleteClick(e, note.id, note.title || 'Untitled Note')}
+              disabled={moving} onClick={() => confirm([note])}
                   className="absolute top-1.5 right-1.5 w-6 h-6 flex items-center justify-center text-red-500 hover:text-red-400 transition-colors"
               title="Delete note"
               aria-label="Delete note"
@@ -252,24 +211,19 @@ export default function NoteList({ notes, onNoteClick, onNoteDeleted }: NoteList
         })}
       </div>
       <ConfirmDialog
-        isOpen={!!deleteConfirm}
-        title="Delete Note"
-        message={`Are you sure you want to delete "${deleteConfirm?.noteTitle || 'this note'}"? You can restore it from Trash.`}
-        onConfirm={handleDeleteConfirm}
-        onCancel={() => setDeleteConfirm(null)}
+        isOpen={selection.length > 0}
+        title="Move to Trash?"
+        message={selection.length === 1 ?
+          `Move “${selection[0].title || 'Untitled'}” to Trash on all devices? You can restore it later.` :
+          `Move ${selection.length} notes to Trash on all devices? You can restore them later.`}
+        onConfirm={() => {
+          confirm([]);
+          setSelectedNotes(new Set());
+          void moveToTrash(selection);
+        }}
+        onCancel={() => confirm([])}
         confirmText="Delete"
-        cancelText="Cancel"
-      />
-      <ConfirmDialog
-        isOpen={bulkDeleteConfirm}
-        title="Delete Notes"
-        message={`Are you sure you want to delete ${selectedNotes.size} note${selectedNotes.size !== 1 ? 's' : ''}? You can restore it from Trash.`}
-        onConfirm={handleBulkDeleteConfirm}
-        onCancel={() => setBulkDeleteConfirm(false)}
-        confirmText="Delete"
-        cancelText="Cancel"
       />
     </>
   );
 }
-

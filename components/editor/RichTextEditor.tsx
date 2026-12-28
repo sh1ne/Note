@@ -1,13 +1,14 @@
 'use client';
 
+import { Selection } from '@tiptap/pm/state';
+import { revealCaret, useEditorViewport, useTextTap } from './viewport';
 import { useEditor, EditorContent } from '@tiptap/react';
-import { useEffect, useState, useRef } from 'react';
+import { useEffect } from 'react';
 import StarterKit from '@tiptap/starter-kit';
 import TextAlign from '@tiptap/extension-text-align';
 import TextStyle from '@tiptap/extension-text-style';
 import Color from '@tiptap/extension-color';
 import Highlight from '@tiptap/extension-highlight';
-import Image from '@tiptap/extension-image';
 import { ImageResize } from './ImageResize';
 import Link from '@tiptap/extension-link';
 import Table from '@tiptap/extension-table';
@@ -24,10 +25,7 @@ interface RichTextEditorProps {
   onChange: (content: string, plainText: string) => void;
   placeholder?: string;
   onEditorReady?: (editor: any) => void;
-  onCreateNote?: () => void;
-  userId?: string;
-  noteId?: string;
-  onShowToolbar?: () => void;
+  onPhoto: (file: File) => Promise<void>;
 }
 
 export default function RichTextEditor({
@@ -35,10 +33,7 @@ export default function RichTextEditor({
   onChange,
   placeholder = 'Start typing...',
   onEditorReady,
-  onCreateNote,
-  userId,
-  noteId,
-  onShowToolbar,
+  onPhoto,
 }: RichTextEditorProps) {
 
   
@@ -94,11 +89,15 @@ export default function RichTextEditor({
     content,
     onUpdate: ({ editor }) => onChange(editor.getHTML(), editor.getText()),
     editorProps: {
+      handleScrollToSelection: revealCaret,
       attributes: {
-        class: 'prose prose-invert max-w-none focus:outline-none min-h-[400px] text-text-primary',
+        class: 'prose prose-invert max-w-none focus:outline-none text-text-primary',
       },
     },
   });
+
+  useEditorViewport(editor);
+  useTextTap(editor);
 
   // Expose editor to parent component
   useEffect(() => {
@@ -110,7 +109,7 @@ export default function RichTextEditor({
 
 
   useEffect(() => {
-    if (!editor || !userId || !noteId) return;
+    if (!editor) return;
     const area = editor.view.dom;
     const transfer = (event:ClipboardEvent|DragEvent) => {
       const source = 'clipboardData' in event ? event.clipboardData : event.dataTransfer;
@@ -118,9 +117,7 @@ export default function RichTextEditor({
       if (!file) return;
       event.preventDefault();
       event.stopPropagation();
-      void import('@/lib/firebase/storage').then(m=>m.uploadImage(file,userId,noteId)).then(src=>{
-        if (!editor.isDestroyed) editor.chain().focus().setImage({src}).run();
-      }).catch(()=>alert('Could not add the photo. Connect and choose a JPEG or PNG under 25 MB.'));
+      void onPhoto(file);
     };
     area.addEventListener('drop',transfer,true);
     area.addEventListener('paste',transfer,true);
@@ -128,7 +125,7 @@ export default function RichTextEditor({
       area.removeEventListener('drop',transfer,true);
       area.removeEventListener('paste',transfer,true);
     };
-  },[editor,userId,noteId]);
+  },[editor, onPhoto]);
 
   if (!editor) {
     return null;
@@ -136,9 +133,23 @@ export default function RichTextEditor({
 
 
   return (
-    <div className="bg-bg-primary text-text-primary min-h-[50dvh]" data-content-font-size>
-      <EditorToolbar editor={editor} onCreateNote={onCreateNote} userId={userId} noteId={noteId} />
-      <div className="p-4">
+    <div className="editor-document bg-bg-primary text-text-primary" data-content-font-size>
+      <EditorToolbar editor={editor} />
+      <div className="writing-surface p-4"
+        onMouseDown={event => {
+          if (event.target === event.currentTarget) event.preventDefault();
+        }}
+        onClick={event => {
+          // Only the empty area outside the document appends. Text taps,
+          // selections, checkboxes and images retain native hit testing.
+          if (event.target !== event.currentTarget || editor.isDestroyed) return;
+          const view = editor.view;
+          if (event.clientY < view.dom.getBoundingClientRect().bottom) return;
+          view.dispatch(view.state.tr.setSelection(Selection.atEnd(view.state.doc)));
+          view.dom.focus({ preventScroll: true });
+          view.focus();
+          revealCaret(view);
+        }}>
         <EditorContent editor={editor} />
       </div>
       <style jsx global>{`
@@ -230,55 +241,7 @@ export default function RichTextEditor({
   );
 }
 
-function EditorToolbar({ 
-  editor, 
-  onCreateNote, 
-  userId, 
-  noteId 
-}: { 
-  editor: any; 
-  onCreateNote?: () => void;
-  userId?: string;
-  noteId?: string;
-}) {
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const [isUploading, setIsUploading] = useState(false);
-
-  if (!editor) {
-    return null;
-  }
-
-  // Handle image upload
-  const handleImageUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file || !file.type.startsWith('image/')) {
-      return;
-    }
-
-    if (!userId || !noteId) {
-      console.error('Cannot upload image: userId or noteId missing');
-      return;
-    }
-
-    setIsUploading(true);
-    try {
-      const { uploadImage } = await import('@/lib/firebase/storage');
-      const imageUrl = await uploadImage(file, userId, noteId);
-      
-      // Insert image into editor at current cursor position
-      editor.chain().focus().setImage({ src: imageUrl }).run();
-    } catch (error) {
-      console.error('Error uploading image:', error);
-      alert('Could not add the photo. Connect and choose a JPEG or PNG under 25 MB.');
-    } finally {
-      setIsUploading(false);
-      // Reset file input so same file can be selected again
-      if (fileInputRef.current) {
-        fileInputRef.current.value = '';
-      }
-    }
-  };
-
+function EditorToolbar({ editor }: { editor: any }) {
   // Check alignment states
   const isCenterActive = editor.isActive({ textAlign: 'center' });
   const isRightActive = editor.isActive({ textAlign: 'right' });
@@ -292,7 +255,7 @@ function EditorToolbar({
                        editor.getHTML().includes('style="text-align:left"');
 
   return (
-    <div className="editor-toolbar flex items-center gap-1 px-2 py-1 border-b border-bg-secondary bg-bg-primary sticky top-[calc(57px+var(--noter-top))] z-10 overflow-x-auto"
+    <div className="editor-toolbar flex items-center gap-1 px-2 py-1 border-b border-bg-secondary bg-bg-primary sticky top-0 shrink-0 z-10 overflow-x-auto"
       onMouseDown={(event) => event.preventDefault()}>
       <div className="flex items-center gap-1 flex-nowrap min-w-0 max-w-full">
       {/* Text Formatting */}

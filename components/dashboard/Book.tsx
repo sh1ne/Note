@@ -1,17 +1,20 @@
 'use client';
 
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useState, useRef } from 'react';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { auth, db } from '@/lib/firebase/config';
 import { getNotebookBySlug, readNote } from '@/lib/firebase/firestore';
 import { cacheRemote, getAllNotesLocally, getNotebookBySlugLocally } from '@/lib/utils/localStorage';
+import { changeTrash } from '@/lib/firebase/trash';
 import { Note } from '@/lib/types';
 
 import ErrorMessage from '@/components/common/ErrorMessage';
 import LoadingSpinner from '@/components/common/LoadingSpinner';
 
 type BookData = { notebookId: string; notes: Note[]; fresh: boolean };
-const BookContext = createContext<BookData>({notebookId: '', notes: [], fresh: false});
+type Actions = { moving: boolean; moved: number; moveToTrash: (notes: Note[]) => Promise<boolean> };
+const BookContext = createContext<BookData & Actions>({notebookId: '', notes: [], fresh: false,
+  moving: false, moved: 0, moveToTrash: async () => false});
 export const useBook = () => useContext(BookContext);
 
 export default function Book({ uid, slug, children }: {
@@ -113,14 +116,47 @@ export default function Book({ uid, slug, children }: {
       window.removeEventListener('note-queued', edited);
     };
   }, [uid, slug, attempt]);
+  const busy = useRef(false);
+  const [moving, setMoving] = useState(false);
+  const [moved, setMoved] = useState(0);
+  const [moveFailed, setMoveFailed] = useState(false);
+  useEffect(() => {
+    if (!moved) return;
+    const timer = setTimeout(() => setMoved(0), 3500);
+    return () => clearTimeout(timer);
+  }, [moved]);
+  async function moveToTrash(notes: Note[]) {
+    if (busy.current || !book) return false;
+    busy.current = true;
+    setMoveFailed(false);
+    setMoved(0);
+    setMoving(true);
+    try {
+      await changeTrash(book.notebookId, notes, 'trash');
+      setMoved(notes.length);
+      return true;
+    } catch {
+      setMoveFailed(true);
+      return false;
+    } finally {
+      setMoving(false);
+      busy.current = false;
+    }
+  }
   const retry = () => { setError(''); restart(x => x + 1); };
   if (!book) return error ? <ErrorMessage message={error} onRetry={retry} /> : <LoadingSpinner message="Opening notebook…" />;
-  return <BookContext.Provider value={book}>
+  return <BookContext.Provider value={{...book, fresh: book.fresh && !error, moving, moved, moveToTrash}}>
+    <div className="book-frame">
+    {moveFailed && <div role="alert" className="p-3 bg-red-900 text-white">
+      Could not confirm every deletion. Check your connection, All Notes and Trash before trying again.
+      <button className="ml-2 underline" onClick={()=>setMoveFailed(false)}>Dismiss</button>
+    </div>}
     {conflict && <div className="p-3 text-amber-200 bg-gray-900" role="alert">
       Edited on two devices. Your edits are in All Notes as “{conflict}”.
       <button className="ml-3 underline" onClick={() => setConflict('')}>Dismiss</button>
     </div>}
     {error && <button onClick={retry} className="p-2 text-amber-400">{error} Retry</button>}
     {children}
+    </div>
   </BookContext.Provider>;
 }

@@ -32,7 +32,7 @@ export function useNote(initial: Note, fresh: boolean) {
       }
       current.current = incoming;
       setNote(incoming);
-      setStatus(verified ? 'Synced' : 'On device');
+      setStatus(verified ? 'Synced' : navigator.onLine ? 'Checking' : 'On device');
     };
     void receive(initial, fresh).catch(() => setStatus('Not saved'));
     const synced = (e: Event) => {
@@ -43,10 +43,16 @@ export function useNote(initial: Note, fresh: boolean) {
       const id = (e as CustomEvent).detail?.noteId;
       if ((!id || id === initial.id) && !failed.current) setStatus('Retrying');
     };
+    const sending = (e: Event) => {
+      if ((e as CustomEvent).detail?.noteId === initial.id && !failed.current && !writing.current)
+        setStatus('On device');
+    };
+    window.addEventListener('note-syncing', sending);
     window.addEventListener('note-synced', synced);
     window.addEventListener('note-sync-error', retry);
     return () => {
       active = false;
+      window.removeEventListener('note-syncing', sending);
       window.removeEventListener('note-synced', synced);
       window.removeEventListener('note-sync-error', retry);
     };

@@ -5,6 +5,7 @@ import { navigate as router } from '@/lib/navigation';
 import { useAuth } from '@/contexts/AuthContext';
 import { useBook } from './Book';
 import BottomNav from '@/components/layout/BottomNav';
+import SyncStatus, { usePendingSync } from '@/components/common/SyncStatus';
 import NoteList from '@/components/notes/NoteList';
 import { useTabs } from '@/hooks/useTabs';
 import { useTabNavigation } from '@/hooks/useTabNavigation';
@@ -13,7 +14,10 @@ import { newNote, notePath } from '@/lib/utils/noteHelpers';
 export default function NotebookPage() {
   const notebookSlug = location.pathname.split('/')[1];
   const { user } = useAuth();
-  const { notebookId, notes: all } = useBook();
+  const { notebookId, notes: all, moving, moved, fresh } = useBook();
+  const { online, status } = usePendingSync();
+  const feedback = !online ? 'Offline' : moving ? 'Moving to Trash…' :
+    !fresh && status === 'Synced: Firebase' ? 'Checking' : status;
   const [showSearch, setShowSearch] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const { tabs, getTabById } = useTabs({notebookId});
@@ -38,7 +42,7 @@ export default function NotebookPage() {
   return (
     <div className="min-h-screen bg-bg-primary text-text-primary notebook-page">
         <div className="sticky notebook-header bg-bg-primary border-b border-bg-secondary z-20">
-          <div className="flex items-center justify-between p-4">
+          <div className="flex items-center justify-between px-2 py-2 gap-1">
             <div className="flex items-center gap-1">
               <button
                 onClick={() => router.back()}
@@ -50,35 +54,9 @@ export default function NotebookPage() {
                   <path d="M19 12H5M12 19l-7-7 7-7"/>
                 </svg>
               </button>
-              <button
-                onClick={() => {
-                  // Undo/redo not applicable for note list
-                }}
-                disabled
-                className="p-1 text-text-primary hover:text-text-secondary hover:bg-bg-secondary rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                title="Undo"
-                aria-label="Undo"
-              >
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M3 7v6h6"/>
-                  <path d="M21 17a9 9 0 00-9-9 9 9 0 00-6 2.3L3 13"/>
-                </svg>
-              </button>
-              <button
-                onClick={() => {
-                  // Undo/redo not applicable for note list
-                }}
-                disabled
-                className="p-1 text-text-primary hover:text-text-secondary hover:bg-bg-secondary rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                title="Redo"
-                aria-label="Redo"
-              >
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M21 7v6h-6"/>
-                  <path d="M3 17a9 9 0 019-9 9 9 0 016 2.3L21 13"/>
-                </svg>
-              </button>
+              <h1 className="font-semibold">All Notes</h1>
             </div>
+            <SyncStatus status={feedback} />
             <div className="flex items-center">
               <button
                 onClick={() => {
@@ -98,11 +76,11 @@ export default function NotebookPage() {
               </button>
               <button
                 onClick={handleCreateNote}
-                className="flex items-center justify-center w-12 h-12 bg-green-600 hover:bg-green-700 text-white rounded transition-colors font-semibold"
+                className="flex items-center justify-center w-9 h-9 bg-green-600 hover:bg-green-700 text-white rounded transition-colors font-semibold"
                 title="Create New Note"
                 aria-label="Create New Note"
               >
-                <span className="text-3xl leading-none">+</span>
+                <span className="text-2xl leading-none">+</span>
               </button>
             </div>
           </div>
@@ -122,8 +100,11 @@ export default function NotebookPage() {
             </div>
           )}
         </div>
+      {moved > 0 && <p role="status" className="text-center text-sm text-text-secondary pt-3">
+        {moved} {moved === 1 ? 'note' : 'notes'} moved to Trash
+      </p>}
       <div className="container mx-auto p-4">
-        <NoteList key={searchQuery} notes={notes} notebookId={notebookId}
+        <NoteList key={searchQuery} notes={notes}
           onNoteClick={note => router.push(notePath(notebookSlug, note))} />
       </div>
       <BottomNav
