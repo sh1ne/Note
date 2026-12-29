@@ -256,7 +256,7 @@ def editing_controls(page):
     body=page.locator('.tiptap')
     before=body.inner_text()
     page.get_by_title('Select All',exact=True).tap()
-    assert page.evaluate('String(getSelection()).trim()')==before
+    page.wait_for_function('text => String(getSelection()).trim() === text', arg=before, timeout=2000)
     undo=page.get_by_title('Undo',exact=True)
     redo=page.get_by_title('Redo',exact=True)
     expect(redo).to_be_disabled()
@@ -585,6 +585,10 @@ def mobile_layout(page):
     original = page.viewport_size
     for width in (320, 375, 390, 430):
         page.set_viewport_size({'width':width,'height':812})
+        # Wait for the viewport resize to reach the fixed navigation before measuring it.
+        page.wait_for_function("""w => innerWidth === w && innerHeight === 812 &&
+            Math.abs(document.querySelector('nav button').getBoundingClientRect().bottom - 812) < 1""",
+            arg=width, timeout=2000)
         boxes = page.locator('nav button').evaluate_all('els=>els.map(el=>el.getBoundingClientRect().toJSON())')
         assert abs(boxes[0]['left']) < 1 and abs(boxes[-1]['right'] - width) < 1
         assert all(x['height'] >= 58 and abs(x['bottom'] - 812) < 1 for x in boxes)
@@ -1109,26 +1113,36 @@ def plan_lines(p, browser):
     print('PASS',browser,'blank group boundaries and optional field removal')
     long_task='Check the appointment time and call back before Friday. ' * 3 + 'Done'
     new_lines(p,[long_task,'Next task'])
-    edit(0,8,'30m')
-    expect(grips.first.locator('.time-badge')).to_have_text('30m')
-    assert rows.first.evaluate("""row => {
-      const controls=document.querySelector('[data-line-index="0"]')
-      const rank=controls.querySelector('.rank-badge'), time=controls.querySelector('.time-badge')
-      const box=rank.getBoundingClientRect(), clock=time.getBoundingClientRect()
-      const range=document.createRange()
-      range.selectNodeContents(row)
-      const lines=Array.from(range.getClientRects())
-      const icon=controls.querySelector('svg').getBoundingClientRect()
-      return lines.length>1 && lines.every(line=>line.right <= box.left-3)
-        && Math.abs(box.y-clock.y)<1 && box.height===clock.height
-        && Math.abs((icon.top+icon.bottom)-(box.top+box.bottom))<2
-        && getComputedStyle(time).borderTopStyle==='solid'
-        && getComputedStyle(rank).backgroundColor!==getComputedStyle(time).backgroundColor
-    }""")
+    # The same two slider steps cover a compact time and a wider mixed estimate.
+    for preset,label in [('Off','10m'), ('1h','1h 30m')]:
+        grips.first.tap()
+        if preset == 'Off': button('Priority 8').tap()
+        button(preset).tap()
+        slider.focus()
+        for _ in range(2): p.keyboard.press('ArrowRight')
+        expect(sheet.locator('output')).to_have_text(label)
+        button('Done').tap()
+        expect(grips.first.locator('.rank-badge')).to_have_text('8')
+        expect(grips.first.locator('.time-badge')).to_have_text(label)
+        assert rows.first.evaluate("""row => {
+          const controls=document.querySelector('[data-line-index="0"]')
+          const rank=controls.querySelector('.rank-badge'), time=controls.querySelector('.time-badge')
+          const box=rank.getBoundingClientRect(), clock=time.getBoundingClientRect()
+          const range=document.createRange()
+          range.selectNodeContents(row)
+          const lines=Array.from(range.getClientRects())
+          const icon=controls.querySelector('svg').getBoundingClientRect()
+          return lines.length>1 && lines.every(line=>line.right <= box.left-3)
+            && clock.left > box.right && time.scrollWidth <= time.clientWidth + 1
+            && Math.abs(box.y-clock.y)<1 && box.height===clock.height
+            && Math.abs((icon.top+icon.bottom)-(box.top+box.bottom))<2
+            && getComputedStyle(time).borderTopStyle==='solid'
+            && getComputedStyle(rank).backgroundColor!==getComputedStyle(time).backgroundColor
+        }""")
     select_word(p,0,len(long_task))
     p.keyboard.insert_text(' ')
     expect(rows.first).not_to_have_attribute('data-priority','8')
-    expect(rows.first).not_to_have_attribute('data-minutes','30')
+    expect(rows.first).not_to_have_attribute('data-minutes','90')
     p.keyboard.insert_text('Replacement')
     expect(rows.first).to_have_text('Replacement')
     expect(p.locator('.line-badges')).to_have_count(0)
