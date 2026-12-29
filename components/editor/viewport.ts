@@ -9,11 +9,9 @@ export function revealCaret(view: EditorView) {
   const page = view.dom.closest<HTMLElement>('.editor-scroll');
   if (!page || !view.hasFocus() || !view.state.selection.empty) return false;
   const bounds = page.getBoundingClientRect();
-  const toolbar = page.querySelector('.editor-toolbar')?.getBoundingClientRect();
   const pos = view.coordsAtPos(view.state.selection.head);
-  const top = Math.max(bounds.top, toolbar?.bottom ?? 0);
   if (pos.bottom > bounds.bottom) page.scrollTop += pos.bottom - bounds.bottom + 8;
-  else if (pos.top < top) page.scrollTop -= top - pos.top + 8;
+  else if (pos.top < bounds.top) page.scrollTop -= bounds.top - pos.top + 8;
   return true;
 }
 

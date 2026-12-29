@@ -111,10 +111,13 @@ def automatic_backup(page):
     page.goto(URL+'/base/now')
     unlock(page)
     synced(page)
+    # Continued sync notifications used to keep moving the timer into the future.
+    page.evaluate("window.burst=setInterval(()=>window.dispatchEvent(new Event('note-synced')), 400)")
     tab(page,'More')
     page.locator('summary').filter(has_text='Backup').click()
     latest=page.locator('.backup-date').first
     expect(latest).to_be_visible()
+    page.evaluate("clearInterval(window.burst)")
     expect(page.get_by_text('Download Backup',exact=True)).to_have_count(0)
     expect(page.get_by_text('Back up now',exact=True)).to_have_count(0)
     # Inspect an emulator backup through the authenticated read API.
@@ -128,6 +131,14 @@ def automatic_backup(page):
     assert len(exported['pictures'])==4 and not exported['missing']
     assert not exported['pending'] and exported['notebooks']
     assert all(not n.get('deletedAt') for book in exported['notebooks'] for n in book['notes'])
+    with page.expect_download() as download:
+        page.get_by_role('button',name='Save encrypted copy',exact=True).click()
+    local=download.value.path().read_text()
+    assert 'Belongs only' not in local and phrase not in local and 'noter-photo:' not in local
+    recovered=decode_backup(page,json.loads(local))
+    assert recovered['pictures']==exported['pictures'] and recovered['notebooks']==exported['notebooks']
+    assert versions==page.request.get(api,headers=owner).json()
+    print('PASS continuous sync signals, independent encrypted copy with photos and unchanged rotation')
     print('PASS automatic Cloudflare backup, authenticated recovery, four photos, guest and second account denied')
     return json.loads(raw)
 
@@ -157,6 +168,9 @@ def restore_test(a, b, copy):
     b.goto(URL+'/base/now')
     unlock(b)
     synced(b)
+    warning=b.get_by_text('Backup failed. Check More → Backup.',exact=True)
+    expect(warning).to_be_visible()
+    synced(b)
     tab(b,'More')
     b.locator('summary').filter(has_text='Backup').click()
     again=b.get_by_role('button',name='Back up now',exact=True)
@@ -165,6 +179,7 @@ def restore_test(a, b, copy):
     again.click()
     rows=b.locator('.backup-date')
     expect(rows.first).to_be_visible()
+    expect(warning).to_have_count(0)
     expect(again).to_have_count(0)
     versions=b.request.get(api,headers=owner).json()
     selected=rows.nth(next(i for i,v in enumerate(versions) if v['id']==version['id']))
@@ -465,7 +480,14 @@ def extended(a,b):
     synced(a)
     print('PASS list types, undo, redo, alignment and simulated clipboard and native share output')
     tab(a,'All Notes')
-    a.get_by_text('Select All',exact=True).click()
+    select=a.get_by_role('button',name='Select All',exact=True)
+    expect(select).to_have_css('background-color','rgb(120, 225, 196)')
+    expect(select).to_have_css('color','rgb(6, 40, 33)')
+    assert select.bounding_box()['height']>=44
+    select.click()
+    a.get_by_role('button',name='Deselect All',exact=True).click()
+    expect(a.get_by_role('button',name='Delete (3)',exact=True)).to_have_count(0)
+    select.click()
     a.get_by_role('button',name='Delete (3)',exact=True).click()
     a.get_by_role('button',name='Delete',exact=True).click()
     expect(a.get_by_text('3 notes moved to Trash',exact=True)).to_be_visible()
@@ -478,6 +500,10 @@ def extended(a,b):
     a.get_by_role('button',name='Delete Permanently',exact=True).click()
     expect(a.get_by_title('Restore note')).to_have_count(2)
     empty = a.get_by_role('button',name='Empty Trash',exact=True)
+    title=a.get_by_role('heading',name='Trash (2)',exact=True).bounding_box()
+    action=empty.bounding_box()
+    assert action['x']>title['x'] and action['y']<=title['y']<action['y']+action['height']
+    assert action['y']<a.get_by_title('Restore note').first.bounding_box()['y']
     empty.click()
     dialog = a.get_by_role('alertdialog')
     expect(dialog).to_contain_text('all 2 notes')
@@ -664,11 +690,22 @@ def caret_and_keyboard(page):
     assert page.locator('.notebook-header').bounding_box()['y'] < 2
     tap_bottom()
     pinned=page.locator('h1').bounding_box()['y']
+    tools=page.locator('.editor-toolbar')
+    scroll=page.locator('.editor-scroll')
+    tools_y=tools.bounding_box()['y']
+    assert scroll.locator('.editor-toolbar').count()==0
+    assert scroll.bounding_box()['y']>=tools_y+tools.bounding_box()['height']-1
     for i in range(16):
         page.keyboard.press('Enter')
         page.keyboard.insert_text('Line '+str(i))
     synced(page)
-    assert page.locator('.editor-scroll').evaluate('e=>e.scrollTop')>0
+    assert scroll.evaluate('e=>e.scrollTop')>0
+    assert abs(tools.bounding_box()['y']-tools_y)<1
+    for fraction in [0.4, 0, 1, 0.5, 0]:
+        scroll.evaluate('(e,f)=>e.scrollTop=f*(e.scrollHeight-e.clientHeight)',fraction)
+        assert abs(tools.bounding_box()['y']-tools_y)<1
+        assert abs(page.locator('h1').bounding_box()['y']-pinned)<1
+    print('PASS formatting and title pinned above long notes while scrolling in both directions')
     assert abs(page.locator('h1').bounding_box()['y']-pinned)<1
     for title in ['Back','Undo','Redo','Share Note','Find']:
         box = page.get_by_title(title,exact=True).bounding_box()

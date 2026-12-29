@@ -59,6 +59,7 @@ The live site is [Noter](https://noter.ryankrajniak.com/) with [Now](https://not
 ## Automatic backup verification
 
 - [ ] With a test note and photo, wait for Firebase confirmation and a dated backup in More.
+- [ ] Choose **Save encrypted copy**. Open that file in the offline reader and confirm the test text and picture are readable without restoring over live notes.
 - [ ] On a disposable notebook, select a dated copy under More → Backup and cancel. Confirm a restore and verify the text, photos, Trash and pre-restore copy on a second device.
 - [ ] Edit the test note, allow five minutes with the app open and check both versions.
 - [ ] Confirm a signed-out request to `/api/backup` returns 401 and no archive data.

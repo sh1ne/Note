@@ -135,11 +135,13 @@ export default function RichTextEditor({
 
 
   return (
-    <div className="editor-document bg-bg-primary text-text-primary" data-content-font-size>
+    <div className="editor-document w-full max-w-4xl mx-auto bg-bg-primary text-text-primary" data-content-font-size>
       <EditorToolbar editor={editor} />
       <PhotoViewer editor={editor} />
-      <div className="writing-surface p-4">
-        <EditorContent editor={editor} />
+      <div className="editor-scroll">
+        <div className="writing-surface p-4">
+          <EditorContent editor={editor} />
+        </div>
       </div>
       <style jsx global>{`
         .tiptap {
@@ -259,7 +261,7 @@ function EditorToolbar({ editor }: { editor: Editor }) {
     return editor.chain().command(({tr}) => { closeHistory(tr); return true; });
   }
   return (
-    <div className="editor-toolbar flex items-center gap-1 px-2 py-1 border-b border-bg-secondary bg-bg-primary sticky top-0 shrink-0 z-10 overflow-x-auto"
+    <div className="editor-toolbar flex items-center gap-1 px-2 py-1 border-b border-bg-secondary bg-bg-primary shrink-0 z-10 overflow-x-auto"
       onMouseDown={event => event.preventDefault()} role="group" aria-label="Text formatting">
       {tools.map(([label, name, command, icon], index) => (
         <button key={name} type="button" title={label} aria-label={label} aria-pressed={pressed[index]}

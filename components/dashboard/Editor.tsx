@@ -602,21 +602,16 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
       </div>
 
       {/* Editor */}
-      <div className="editor-scroll">
-      <div className="editor-body max-w-4xl mx-auto">
-        <RichTextEditor
-          onPhoto={addPhoto}
-          content={content}
-          onChange={handleContentChange}
-          placeholder="Start writing..."
-          onEditorReady={(ed) => {
-            setEditor(ed);
-            setEditorState(ed);
-          }}
-        />
-      </div>
-
-      </div>
+      <RichTextEditor
+        onPhoto={addPhoto}
+        content={content}
+        onChange={handleContentChange}
+        placeholder="Start writing..."
+        onEditorReady={(ed) => {
+          setEditor(ed);
+          setEditorState(ed);
+        }}
+      />
 
       {/* Bottom Navigation */}
       {tabs.length > 0 && (

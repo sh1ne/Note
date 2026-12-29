@@ -209,13 +209,13 @@ body { padding: var(--noter-top) env(safe-area-inset-right, 0px) 0 env(safe-area
 @media (pointer: coarse), (max-width: 767px) {
   [data-bottom-nav] button { height: 58px; padding-bottom: 3px; }
 }
-.nav-destination[aria-current="page"] {
+.select-notes, .nav-destination[aria-current="page"] {
   background: #78e1c4;
   color: #062821;
   font-weight: 700;
   box-shadow: inset 0 0 0 1px #2eb998;
 }
-[data-theme="light"] .nav-destination[aria-current="page"] {
+[data-theme="light"] .select-notes, [data-theme="light"] .nav-destination[aria-current="page"] {
   background: #086952;
   color: white;
   box-shadow: none;
@@ -286,7 +286,7 @@ body:has(.editor-shell) {
   height: var(--visible-height, 100dvh);
   padding-top: var(--noter-top);
 }
-.editor-shell, .editor-body, .editor-document {
+.editor-shell, .editor-document {
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -300,11 +300,9 @@ body:has(.editor-shell) {
   flex-direction: column;
   overflow-y: auto;
   overscroll-behavior-y: contain;
-  scroll-padding-top: 48px;
   scroll-padding-bottom: 8px;
   overflow-anchor: none;
 }
-.editor-body, .editor-document { flex: 1 0 auto; width: 100%; }
 .writing-surface { flex: 1 0 auto; cursor: text; }
 .editor-shell [data-bottom-nav] {
   position: relative;

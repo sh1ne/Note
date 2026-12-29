@@ -1,7 +1,7 @@
 import { collection, getDocsFromServer, query, where } from 'firebase/firestore';
 import { useEffect, useRef, useState } from 'react';
 import { getSyncQueue } from '../utils/localStorage';
-import type { Note } from '../types';
+import type { Note, Notebook } from '../types';
 import { unlocked, unseal } from '../vault';
 import { auth, db } from './config';
 import { readNote } from './firestore';
@@ -11,7 +11,7 @@ import { applyArchive, inspectArchive, checkReady, RestoreError, type Archive } 
 export type Version = { id: string; at: string; revision: string; sha: string };
 type History = { versions: Version[]; message: string; failed?: boolean };
 const initial: History = { versions: [], message: 'Waiting for Firebase' };
-const tooLarge = 'Backup exceeds 24 MB. Download a copy below.';
+const tooLarge = 'Cloud backup exceeds 24 MB. Save an encrypted copy below.';
 const interval = 5 * 60_000;
 
 async function sha(value: string) {
@@ -68,7 +68,7 @@ async function snapshot(uid: string, last?: Version) {
     [books, docs].some((s) => s.metadata.fromCache || s.metadata.hasPendingWrites)
   )
     throw Error('Unconfirmed snapshot');
-  if (!docs.size) return;
+  if (!docs.size) throw Error('No active notes to back up');
   // Hash ciphertext and revision metadata only. A new random export nonce
   // would otherwise make an unchanged notebook appear new on every device.
   const revision = await sha(
@@ -80,7 +80,7 @@ async function snapshot(uid: string, last?: Version) {
   if (last?.revision === revision) return;
   const notes = docs.docs.map(readNote);
   const notebooks = books.docs.map((d) => ({
-    ...d.data(),
+    ...(d.data() as Notebook),
     id: d.id,
     name: unseal<string>('book:' + d.id, d.get('name')),
     notes: notes.filter((n) => n.notebookId === d.id),
@@ -89,15 +89,25 @@ async function snapshot(uid: string, last?: Version) {
     throw Error('Notebook list changed');
   const encrypted = await backup(
     { userId: uid, notebooks, pending: [], exportDate: new Date().toISOString(), version: '1.0' },
-    true,
+    inspectArchive,
   );
   const { version, salt, check } = encrypted.header;
   const body = JSON.stringify({ ...encrypted, header: { version, salt, check } });
-  if (body.length > 24 * 1024 * 1024) throw Error(tooLarge);
   return { body, revision, books, docs };
 }
 
+// An independent download uses fresh server data. It never advances the
+// rotation window or overwrites a dated copy in Cloudflare.
+export async function completeBackup(uid: string, signal: AbortSignal) {
+  await checkReady(uid, signal);
+  const copy = await snapshot(uid);
+  if (!copy) throw Error('No backup');
+  await checkReady(uid, signal);
+  return copy.body;
+}
+
 async function upload(uid: string, copy: { body: string; revision: string }, signal: AbortSignal) {
+  if (copy.body.length > 24 * 1024 * 1024) throw Error(tooLarge);
   const response = await request(uid, '', signal, copy.body, copy.revision);
   const saved: Version = await response.json();
   if (!saved.id || saved.revision !== copy.revision) throw Error('Invalid receipt');
@@ -105,7 +115,7 @@ async function upload(uid: string, copy: { body: string; revision: string }, sig
     if (saved.sha !== (await sha(copy.body))) throw Error('Backup not verified');
   } else {
     // A second device may have used a different random encryption nonce.
-    await verifiedDownload(uid, saved, signal);
+    inspectArchive(uid, await verifiedDownload(uid, saved, signal));
   }
   return saved;
 }
@@ -130,10 +140,11 @@ export function useAutomaticBackup(uid: string, fresh: boolean, notes: Note[] | 
     function plan() {
       if (signal.aborted || busy || !dirty || !ready.current || !navigator.onLine || document.hidden)
         return;
-      window.clearTimeout(timer);
-      timer = window.setTimeout(run, Math.max(2500, next - Date.now()));
+      // Frequent sync events must not indefinitely postpone an existing check.
+      if (!timer) timer = window.setTimeout(run, Math.max(2500, next - Date.now()));
     }
     async function run() {
+      timer = 0;
       if (busy || signal.aborted || document.hidden || !ready.current || !navigator.onLine) return;
       busy = true;
       dirty = false;
@@ -188,6 +199,7 @@ export function useAutomaticBackup(uid: string, fresh: boolean, notes: Note[] | 
         throw new RestoreError('Wait for sync and try again.');
       busy = true;
       clearTimeout(timer);
+      timer = 0;
       try {
         await checkReady(uid, signal);
         const data = await verifiedDownload(uid, version, signal);

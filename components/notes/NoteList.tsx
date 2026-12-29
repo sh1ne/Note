@@ -95,41 +95,43 @@ export default function NoteList({ notes, onNoteClick }: NoteListProps) {
     });
   };
 
+  // Only count matches still visible after a search or another device's edit.
+  const selected = custom.filter(n => selectedNotes.has(n.id));
+  const hasSelection = selected.length > 0;
+  const allSelected = hasSelection && selected.length === custom.length;
   const toggleSelectAll = () => {
-    if (selectedNotes.size === custom.length) {
+    if (allSelected) {
       setSelectedNotes(new Set());
     } else {
       setSelectedNotes(new Set(custom.map((n) => n.id)));
     }
   };
 
-  const hasSelection = selectedNotes.size > 0;
-
   return (
     <>
-      {/* Select All button - always visible, small */}
-      {custom.length>0 && <div className="mb-2 flex items-center justify-end">
+      {custom.length > 0 && <div className="mb-2 flex items-center justify-end">
         <button
+          type="button"
+          disabled={moving}
           onClick={toggleSelectAll}
-          className="px-2 py-1 text-xs text-text-secondary hover:text-text-primary hover:bg-bg-secondary rounded transition-colors"
-          title={selectedNotes.size === custom.length ? 'Deselect All' : 'Select All'}
+          className="select-notes min-h-11 px-4 text-sm font-bold rounded-xl active:brightness-90 disabled:opacity-60"
         >
-          {selectedNotes.size === custom.length ? 'Deselect All' : 'Select All'}
+          {allSelected ? 'Deselect All' : 'Select All'}
         </button>
       </div>}
       {/* Bulk actions bar */}
       {hasSelection && (
         <div className="sticky top-0 bg-bg-secondary border-b border-bg-primary p-3 z-10 flex items-center justify-between mb-2">
           <span className="text-sm text-text-primary">
-            {selectedNotes.size} note{selectedNotes.size !== 1 ? 's' : ''} selected
+            {selected.length} note{selected.length !== 1 ? 's' : ''} selected
           </span>
           <div className="flex items-center gap-2">
             <button
               disabled={moving}
-              onClick={() => confirm(custom.filter(n => selectedNotes.has(n.id)))}
+              onClick={() => confirm(selected)}
               className="px-3 py-1 text-sm bg-red-600 hover:bg-red-700 text-white rounded transition-colors"
             >
-              Delete ({selectedNotes.size})
+              Delete ({selected.length})
             </button>
           </div>
         </div>

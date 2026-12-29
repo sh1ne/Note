@@ -61,11 +61,21 @@ export default function TrashDialog({ notebookId, uid, close }: Props) {
         aria-label="Trash"
       >
         <div className="bg-bg-secondary rounded-2xl p-4 max-w-xl w-full mx-4 max-h-[80dvh] overflow-hidden flex flex-col">
-          <div className="flex items-center justify-between mb-2">
-            <h2 className="text-xl font-semibold">Trash ({notes.length})</h2>
-            <button className="w-11 h-11 text-text-secondary" disabled={busy.current} onClick={close}>
+          <div className="flex shrink-0 items-center gap-2 mb-2">
+            <button className="w-11 h-11 -ml-2 shrink-0 text-text-secondary" disabled={busy.current} onClick={close}>
               ✕
             </button>
+            <h2 className="text-lg font-semibold mr-auto">Trash ({notes.length})</h2>
+            {notes.length > 0 && (
+              <button
+                type="button"
+                className="min-h-11 shrink-0 px-3 rounded-xl text-sm font-semibold text-red-500 border border-red-500/50 disabled:opacity-50"
+                disabled={!!status || !!warning}
+                onClick={() => setConfirmation({ items: notes, all: true })}
+              >
+                Empty Trash
+              </button>
+            )}
           </div>
           {warning && (
             <p role="alert" className="pb-3">
@@ -115,16 +125,6 @@ export default function TrashDialog({ notebookId, uid, close }: Props) {
               </div>
             ))}
           </div>
-          {notes.length > 0 && (
-            <button
-              type="button"
-              className="mt-4 min-h-11 rounded-xl font-medium text-red-500 border border-red-500/40 disabled:opacity-50"
-              disabled={!!status || !!warning}
-              onClick={() => setConfirmation({ items: notes, all: true })}
-            >
-              Empty Trash
-            </button>
-          )}
         </div>
       </div>
       <ConfirmDialog

@@ -2,7 +2,9 @@ import { doc, setDoc, getDocFromServer } from 'firebase/firestore';
 import { db, auth } from './config';
 import { getDB } from '../utils/localStorage';
 import { current, seal, sealBytes, openBytes, unlocked } from '../vault';
+import type { Archive } from './restore';
 import type { Note } from '../types';
+import { extractImageUrls } from '../utils/imageHelpers';
 
 const prefix = 'noter-photo:';
 export function photoID(value: string) {
@@ -74,26 +76,30 @@ export async function pictureURL(id: string) {
   return URL.createObjectURL(new Blob([Uint8Array.from(bytes)], { type: 'image/jpeg' }));
 }
 
-export async function backup(data: { userId: string; notebooks: { notes: Note[] }[]; pending: {data: Note}[]; exportDate: string; version: string }, automatic = false) {
+export async function backup(
+  data: Omit<Archive, 'pictures' | 'missing' | 'pending'> & { pending: {data: Note}[]; exportDate: string },
+  validate?: (uid: string, archive: Archive) => void,
+) {
   const { uid, header } = current();
   const pictures: Record<string, string> = {};
   const missing: string[] = [];
   const ids = new Set(
     [...data.notebooks.flatMap(b => b.notes), ...data.pending.map(entry => entry.data)]
-      .flatMap(note => note.images.map(photoID).filter(Boolean)),
+      .flatMap(note => [...note.images, ...extractImageUrls(note.content)].map(photoID).filter(Boolean)),
   );
   for (const id of ids) {
     try {
-      const box = await pictureBox(id);
-      if (automatic) openBytes('photo:' + id, box);
-      pictures[id] = box;
+      pictures[id] = await pictureBox(id);
     } catch {
       missing.push(id);
     }
   }
   if (!unlocked(uid) || uid !== data.userId) throw Error('Locked');
-  if (automatic && missing.length) throw Error('Missing pictures');
-  if (missing.length && !confirm('Some pictures are unavailable. Save a partial backup?'))
+  const archive = { ...data, pictures, missing };
+  // Automatic backups and complete downloads must pass the same checks as
+  // restore, including decrypting every referenced picture, before sealing.
+  if (validate) validate(uid, archive);
+  else if (missing.length && !confirm('Some pictures are unavailable. Save a partial backup?'))
     throw Error('Cancelled');
-  return { format: 'noter-1', uid, header, box: seal('export', { ...data, pictures, missing }) };
+  return { format: 'noter-1', uid, header, box: seal('export', archive) };
 }

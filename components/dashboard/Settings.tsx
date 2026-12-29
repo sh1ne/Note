@@ -17,7 +17,7 @@ import {
 import TrashDialog from './TrashDialog';
 import { usePendingSync } from '@/components/common/SyncStatus';
 import { Notebook } from '@/lib/types';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import Toast from '@/components/common/Toast';
@@ -30,6 +30,7 @@ import { newNote } from '@/lib/utils/noteHelpers';
 import { getSyncQueue } from '@/lib/utils/localStorage';
 import BackupPicker from './BackupPicker';
 import { backup } from '@/lib/firebase/storage';
+import { completeBackup } from '@/lib/firebase/automaticBackup';
 
 const icons = {
   Notebooks: 'M5 3h13a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H5zM9 3v18M3 7h3M3 12h3M3 17h3',
@@ -120,23 +121,34 @@ export default function MorePage() {
     if (size === 'small' || size === 'large' || size === 'medium') setFontSize(size);
   }, [user]);
 
-  async function downloadBackup() {
+  const download = useRef<AbortController | null>(null);
+  useEffect(() => () => download.current?.abort(), [user?.uid]);
+
+  async function downloadBackup(complete = false) {
     if (!user || exporting) return;
     setExporting(true);
+    const controller = new AbortController();
+    download.current = controller;
     try {
-      const books = await getNotebooks(user.uid);
-      if (!books.length) throw Error('No notebooks are available.');
-      const notebooks = await Promise.all(
-        books.map(async (book) => ({
-          ...book,
-          tabs: navigator.onLine ? await getTabs(book.id) : [],
-          notes: await getNotes(book.id, undefined, user.uid),
-        })),
-      );
-      const pending = await getSyncQueue(user.uid);
       const exportDate = new Date().toISOString();
-      const encrypted = await backup({ userId: user.uid, notebooks, pending, exportDate, version: '1.0' });
-      const blob = new Blob([JSON.stringify(encrypted)], { type: 'application/json' });
+      let body: string;
+      if (complete) {
+        body = await completeBackup(user.uid, controller.signal);
+      } else {
+        const books = await getNotebooks(user.uid);
+        if (!books.length) throw Error('No notebooks are available.');
+        const notebooks = await Promise.all(
+          books.map(async (book) => ({
+            ...book,
+            tabs: navigator.onLine ? await getTabs(book.id) : [],
+            notes: await getNotes(book.id, undefined, user.uid),
+          })),
+        );
+        const pending = await getSyncQueue(user.uid);
+        body = JSON.stringify(await backup({ userId: user.uid, notebooks, pending, exportDate, version: '1.0' }));
+      }
+      if (controller.signal.aborted || !unlocked(user.uid)) return;
+      const blob = new Blob([body], { type: 'application/json' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
       a.download = 'noter-backup-' + exportDate.slice(0, 19).replaceAll(':', '-') + 'Z.json';
@@ -145,8 +157,8 @@ export default function MorePage() {
       a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 60000);
     } catch {
-      if (unlocked(user.uid))
-        setToast({ message: 'Backup not saved. Reconnect and try again.', type: 'error' });
+      if (!controller.signal.aborted && unlocked(user.uid))
+        setToast({ message: 'Copy not saved. Check your connection and wait for sync.', type: 'error' });
     } finally {
       setExporting(false);
     }
@@ -419,17 +431,22 @@ export default function MorePage() {
                 void loadNotebooks();
                 setToast({message:'Backup restored',type:'success'});
               }} fallback={
-                <button className="block min-h-11 underline" onClick={downloadBackup} disabled={exporting}>
-                  {exporting ? 'Preparing…' : 'Download Backup'}
+                <button className="block min-h-11 underline" onClick={() => downloadBackup()} disabled={exporting}>
+                  {exporting ? 'Preparing…' : 'Download available data only'}
                 </button>
               }/>
             ) : (
               <>
                 <p>Reconnect to restore. Offline copies include only data saved here.</p>
-                <button className="min-h-11 underline" onClick={downloadBackup} disabled={exporting}>
+                <button className="min-h-11 underline" onClick={() => downloadBackup()} disabled={exporting}>
                   {exporting ? 'Preparing…' : 'Download Backup'}
                 </button>
               </>
+            )}
+            {isOnline && (
+              <button className="min-h-11 underline disabled:opacity-60" onClick={() => downloadBackup(true)} disabled={exporting}>
+                {exporting ? 'Preparing…' : 'Save encrypted copy'}
+              </button>
             )}
           </Section>
           <button
