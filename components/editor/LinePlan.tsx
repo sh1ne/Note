@@ -1,78 +1,11 @@
 'use client';
 
-import { Extension } from '@tiptap/core';
 import { Fragment, type Node } from '@tiptap/pm/model';
-import { Plugin, Selection } from '@tiptap/pm/state';
+import { Selection } from '@tiptap/pm/state';
 import { closeHistory } from '@tiptap/pm/history';
 import type { Editor } from '@tiptap/react';
 import { useEffect, useRef, useState } from 'react';
-
-// Both values live in the encrypted rich text. No second list of tasks, IDs,
-// dates or clear-text metadata. Lists keep the values on their first paragraph.
-const estimates = [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 75, 90, 105, 120,
-  150, 180, 210, 240, 270, 300, 330, 360, 390, 420, 450, 480];
-const priorities = Array.from({ length: 10 }, (_, i) => i + 1);
-function field(name: string, values: number[]) {
-  const attr = 'data-' + name;
-  return {
-    default: null, keepOnSplit: false,
-    parseHTML(el: HTMLElement) {
-      const value = Number(el.getAttribute(attr));
-      return value && values.includes(value) ? value : null;
-    },
-    renderHTML(attrs: Record<string, number>) {
-      return attrs[name] ? { [attr]: attrs[name] } : {};
-    },
-  };
-}
-export const TaskFields = Extension.create({
-  name: 'taskFields',
-  addGlobalAttributes() {
-    return [{ types: ['paragraph', 'heading'], attributes: {
-      priority: field('priority', priorities), minutes: field('minutes', estimates),
-    }}];
-  },
-  addProseMirrorPlugins() {
-    return [new Plugin({
-      appendTransaction(changes, before, after) {
-        if (!changes.some(change => change.docChanged)) return;
-        const tr = after.tr;
-        // Enter in the middle of a paragraph can duplicate its attributes.
-        // Keep them on the original task, never on an empty line.
-        const old = before.selection.$from;
-        const next = after.selection.$from;
-        const split = before.selection.empty && old.parent.isTextblock && old.parentOffset > 0 &&
-          after.doc.content.size > before.doc.content.size && !next.parentOffset &&
-          next.parent.isTextblock && old.parent.textContent.slice(old.parentOffset) === next.parent.textContent &&
-          changes.some(t => t.steps.some(step => 'slice' in step && (step.slice as { openStart: number }).openStart > 0 &&
-            'from' in step && 'to' in step && step.from === step.to && step.from === old.pos));
-        after.doc.descendants((node, pos) => {
-          if (!node.isTextblock) return;
-          if ((node.attrs.priority || node.attrs.minutes) &&
-              (!node.content.size || (split && pos === next.before() &&
-               node.attrs.priority === old.parent.attrs.priority && node.attrs.minutes === old.parent.attrs.minutes)))
-            tr.setNodeMarkup(pos, undefined, { ...node.attrs, priority: null, minutes: null });
-          return false;
-        });
-        return tr.docChanged ? tr : null;
-      },
-    })];
-  },
-});
-
-export function details(node: Node) {
-  const attrs = (node.isTextblock ? node : node.firstChild)?.attrs;
-  return { priority: Number(attrs?.priority) || 0, minutes: Number(attrs?.minutes) || 0 };
-}
-export function duration(value: number) {
-  if (value < 60) return value + 'm';
-  return Math.floor(value / 60) + 'h' + (value % 60 ? ' ' + value % 60 + 'm' : '');
-}
-// Match the first-line spacer to the visible time in the current font.
-// All selectors and labels come from the fixed slider stops, never note content.
-export const estimateStyles = estimates.slice(1).map(n =>
-  `.tiptap [data-minutes="${n}"]::before{content:"${duration(n)}"}`
-).join('');
+import { details, duration, estimates, priorities } from './taskFields';
 
 export type PlanTarget = { doc: Node; pos: number; group: number; node: Node };
 function canSort(node: Node) {

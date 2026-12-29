@@ -68,8 +68,8 @@ body {
 }
 
 /* TipTap placeholder styling */
-.tiptap p.is-editor-empty:first-child::before {
-  content: 'Start writing...';
+.tiptap p[data-placeholder]::before {
+  content: attr(data-placeholder);
   float: left;
   color: var(--text-secondary);
   pointer-events: none;
@@ -395,7 +395,13 @@ body:has(.editor-shell) {
 }
 
 /* Keep the drag targets outside the caret and text selection area. */
-.writing-surface { position: relative; padding-right: 34px; }
+.writing-surface {
+  --rank-width: 20px;
+  --time-width: 34px;
+  --badge-gap: 4px;
+  position: relative;
+  padding-right: 34px;
+}
 .line-controls { position: absolute; inset: 0; pointer-events: none; user-select: none; }
 .line-controls button {
   position: absolute;
@@ -443,32 +449,25 @@ body:has(.editor-shell) {
 .send-menu button:disabled { opacity: .5; }
 .send-menu button:enabled:active { background-color: #78e1c4; color: #062821; }
 
-/* Float a single invisible label in the first line only. Wrapped text can
-   flow below it. Neither the spacer nor the controls enter the document. */
-.tiptap :is([data-priority],[data-minutes])::before {
-  content: "";
-  float: right;
-  visibility: hidden;
-  pointer-events: none;
-  height: 1px;
-  margin-left: 2px;
-  white-space: nowrap;
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: normal;
+/* Give each tagged task one straight text edge, including wrapped lines. */
+.tiptap [data-priority] { --rank-space: var(--rank-width); }
+.tiptap [data-minutes] { --time-space: var(--time-width); }
+.tiptap [data-priority][data-minutes] { --between: var(--badge-gap); }
+.tiptap :is([data-priority],[data-minutes]) {
+  padding-right: calc(var(--rank-space, 0px) + var(--time-space, 0px) + var(--between, 0px) + var(--badge-gap));
+  overflow-wrap: anywhere;
 }
-.tiptap [data-priority]::before { padding-left: 20px; }
-.tiptap [data-priority][data-minutes]::before { padding-left: 24px; }
 .line-badges {
   position: absolute;
   top: 0;
   right: 32px;
   display: inline-flex;
-  gap: 4px;
+  gap: var(--badge-gap);
   align-items: center;
+}
+.line-controls button svg, .line-badges {
   height: min(100%, 1.5em);
+  align-self: flex-start;
 }
 .line-controls button svg { opacity: .68; margin-left: 2px; }
 .line-controls button:is(:hover,:active) svg { opacity: 1; }
@@ -482,13 +481,28 @@ body:has(.editor-shell) {
 .line-controls[data-hold] .line-highlight { background: #35cfaa45; }
 .line-controls[data-done] button { visibility: hidden; }
 .time-badge, .rank-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 20px;
+  border-radius: 6px;
   font-variant-numeric: tabular-nums;
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
-  line-height: 19px;
+  line-height: 1;
 }
-.time-badge { color: var(--text-secondary); }
+.time-badge {
+  width: var(--time-width);
+  color: #bedcff;
+  border: 1px solid #557aa0;
+  background: #457fc824;
+}
+[data-theme="light"] .time-badge {
+  color: #214f7b;
+  border-color: #80a6ca;
+  background: #eef6ff;
+}
 [data-rank="1"] { --rank: #acb7cb; }
 [data-rank="2"] { --rank: #90b9f9; }
 [data-rank="3"] { --rank: #85d7ff; }
@@ -504,7 +518,7 @@ body:has(.editor-shell) {
   color: #10151b;
   font-weight: 700;
 }
-.rank-badge { width: 20px; border-radius: 6px; text-align: center; }
+.rank-badge { width: var(--rank-width); }
 .line-notice {
   position: fixed;
   top: calc(var(--noter-top) + var(--visible-top, 0px) + 60px);

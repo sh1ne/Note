@@ -47,7 +47,8 @@ The live site is [Noter](https://noter.ryankrajniak.com/) with [Now](https://not
 - [ ] Open Now from Safari and the installed app. Time the launch and unlock separately. After idle lock, confirm that AutoFill offers the passphrase and that the email login is still separate.
 - [ ] Hold a photo, zoom, pan and close it. Scroll over the photo and check that it stays closed.
 - [ ] Hold a text line and its grip. Verify the full line highlights before movement, and only the line text reaches the clipboard on release. Check that dragging and swiping do not overwrite the clipboard.
-- [ ] Tap the grip and choose priority 10 and 5 hours. Tap outside to save. Verify the rank precedes the time, text wraps beneath both, and the line moves above lower ranks. Reopen and verify **Cancel** discards changes. Check a blank separator and a checked item.
+- [ ] Tap the grip on a long task, choose priority 8 and 10 minutes, then tap outside. Check that the task moves above lower ranks. The number, outlined time and dots should line up with the first line. Wrapped text should stay clear of all three.
+- [ ] Change the estimate to 1h 30m and check for clipping on a narrow screen. Reopen and verify **Cancel** discards changes. Check a blank separator and a checked item.
 - [ ] On iPhone, select two words with the native handles and tap Send text. Confirm the iOS selection menu disappears and both rows fit and both destinations in each row are reachable from Now.
 - [ ] Select All and toggle all four text styles. Undo and redo them individually. Use the purple button to copy two selected words to a different list. Check that the source is unchanged and only those words were appended. Cut them to a third list and verify both notes after a refresh.
 - [ ] Drag a paragraph and a checklist item. Swipe a text line left and undo it. Confirm ordinary scrolling, selecting text and touching a picture leave their contents intact.

@@ -1107,6 +1107,38 @@ def plan_lines(p, browser):
     button('Done').tap()
     expect(p.locator('.time-badge,.rank-badge')).to_have_count(0)
     print('PASS',browser,'blank group boundaries and optional field removal')
+    long_task='Check the appointment time and call back before Friday. ' * 3 + 'Done'
+    new_lines(p,[long_task,'Next task'])
+    edit(0,8,'30m')
+    expect(grips.first.locator('.time-badge')).to_have_text('30m')
+    assert rows.first.evaluate("""row => {
+      const controls=document.querySelector('[data-line-index="0"]')
+      const rank=controls.querySelector('.rank-badge'), time=controls.querySelector('.time-badge')
+      const box=rank.getBoundingClientRect(), clock=time.getBoundingClientRect()
+      const range=document.createRange()
+      range.selectNodeContents(row)
+      const lines=Array.from(range.getClientRects())
+      const icon=controls.querySelector('svg').getBoundingClientRect()
+      return lines.length>1 && lines.every(line=>line.right <= box.left-3)
+        && Math.abs(box.y-clock.y)<1 && box.height===clock.height
+        && Math.abs((icon.top+icon.bottom)-(box.top+box.bottom))<2
+        && getComputedStyle(time).borderTopStyle==='solid'
+        && getComputedStyle(rank).backgroundColor!==getComputedStyle(time).backgroundColor
+    }""")
+    select_word(p,0,len(long_task))
+    p.keyboard.insert_text(' ')
+    expect(rows.first).not_to_have_attribute('data-priority','8')
+    expect(rows.first).not_to_have_attribute('data-minutes','30')
+    p.keyboard.insert_text('Replacement')
+    expect(rows.first).to_have_text('Replacement')
+    expect(p.locator('.line-badges')).to_have_count(0)
+    p.get_by_title('Select All',exact=True).tap()
+    p.keyboard.press('Backspace')
+    expect(rows.first).to_have_attribute('data-placeholder','Start writing...')
+    p.keyboard.insert_text('New task')
+    expect(p.locator('.tiptap [data-placeholder]')).to_have_count(0)
+    expect(rows.first).to_have_text('New task')
+    print('PASS',browser,'wrapped text, aligned time outline and no stale badges on reused lines')
     new_lines(p,['First task','Check this','Call back'])
     p.get_by_title('Select All',exact=True).tap()
     p.get_by_title('Task List',exact=True).tap()

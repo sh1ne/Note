@@ -6,7 +6,7 @@ import { AllSelection, Selection } from '@tiptap/pm/state';
 import { closeHistory } from '@tiptap/pm/history';
 import PhotoViewer from './PhotoViewer';
 import LineControls from './LineControls';
-import { TaskFields } from './LinePlan';
+import { TaskFields } from './taskFields';
 import { useEffect } from 'react';
 import StarterKit from '@tiptap/starter-kit';
 import TextAlign from '@tiptap/extension-text-align';
@@ -22,7 +22,7 @@ import TableHeader from '@tiptap/extension-table-header';
 import TaskList from '@tiptap/extension-task-list';
 import TaskItem from '@tiptap/extension-task-item';
 import Underline from '@tiptap/extension-underline';
-import Placeholder from '@tiptap/extension-placeholder';
+import { Decoration, DecorationSet } from '@tiptap/pm/view';
 
 interface RichTextEditorProps {
   content: string;
@@ -35,7 +35,7 @@ interface RichTextEditorProps {
 export default function RichTextEditor({
   content,
   onChange,
-  placeholder = 'Start typing...',
+  placeholder = 'Start writing...',
   onEditorReady,
   onPhoto,
 }: RichTextEditorProps) {
@@ -87,15 +87,19 @@ export default function RichTextEditor({
       TaskItem.configure({
         nested: true,
       }),
-      Placeholder.configure({
-        placeholder: placeholder || 'Start writing...',
-        emptyEditorClass: 'is-editor-empty',
-      }),
     ],
     content,
     onUpdate: ({ editor }) => onChange(editor.getHTML(), editor.getText()),
     editorProps: {
       handleScrollToSelection: revealCaret,
+      // Only a single empty paragraph needs a hint. Avoid scanning every row.
+      decorations({ doc }) {
+        const first = doc.firstChild;
+        if (doc.childCount !== 1 || first?.type.name !== 'paragraph' || first.content.size) return null;
+        return DecorationSet.create(doc, [
+          Decoration.node(0, first.nodeSize, { 'data-placeholder': placeholder }),
+        ]);
+      },
       attributes: {
         class: 'prose prose-invert max-w-none focus:outline-none text-text-primary',
       },
@@ -215,9 +219,6 @@ export default function RichTextEditor({
         }
         .tiptap ol li {
           margin: 0.25rem 0;
-        }
-        .tiptap p.is-editor-empty:first-child::before {
-          color: var(--text-secondary);
         }
         /* Image styling - default max-width for images without explicit width */
         .tiptap img {

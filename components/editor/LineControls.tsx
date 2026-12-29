@@ -4,10 +4,15 @@ import { useEffect, useRef, useState } from 'react';
 import type { Editor } from '@tiptap/react';
 import type { Node } from '@tiptap/pm/model';
 import { Selection, TextSelection, type Transaction } from '@tiptap/pm/state';
-import { ReplaceStep } from '@tiptap/pm/transform';
 import { copyLineText } from './lineCopy';
-import LinePlan, { details, duration, estimateStyles, type PlanTarget } from './LinePlan';
+import LinePlan, { type PlanTarget } from './LinePlan';
+import { details, duration, estimates, justTyping } from './taskFields';
 import { closeHistory } from '@tiptap/pm/history';
+
+// Share one width rule between the text and its handle for compound times.
+// Only slider values go into CSS. No per-line measurements or saved styles.
+const longTimes = estimates.filter(n => n > 60 && n % 60).map(n => `[data-minutes="${n}"]`);
+const estimateStyles = `.writing-surface :is(${longTimes.join(',')}){--time-width:54px}`;
 
 type Row = {
   node: Node;
@@ -38,18 +43,6 @@ function touchedRow(editor: Editor, element: HTMLElement, root: HTMLElement) {
   if (!list && !($pos.depth === 1 && $pos.parent.isTextblock)) return;
   if (view.nodeDOM(inside - 1) !== element) return;
   return measureRow($pos.parent, inside - 1, list ? $pos.before(1) : -1, element, root.getBoundingClientRect().top);
-}
-
-// Grips are keyed by row order. Plain typing within an existing line needs
-// no rebuild. ResizeObserver handles wrapping or a change in line height.
-function justTyping(tr: Transaction) {
-  const step = tr.steps[0];
-  if (tr.steps.length !== 1 || !(step instanceof ReplaceStep) || step.slice.openStart || step.slice.openEnd)
-    return false;
-  const from = tr.before.resolve(step.from);
-  if (!from.parent.isTextblock || step.to > from.end() ||
-      step.slice.content.content.some(n => !n.isText)) return false;
-  return !!from.parent.textContent.trim() && !!tr.doc.resolve(step.from).parent.textContent.trim();
 }
 
 function measure(editor: Editor, origin: number) {
@@ -369,7 +362,7 @@ export default function LineControls({ editor }: { editor: Editor }) {
         const { priority, minutes } = details(row.node);
         const label = (priority ? ', priority ' + priority : '') + (minutes ? ', ' + duration(minutes) : '');
         return (
-          <button key={i} type="button" data-line-index={i}
+          <button key={i} type="button" data-line-index={i} data-minutes={minutes || undefined}
             style={{top: row.top, height: Math.min(36, row.height)}}
             aria-label={'Reorder line ' + (i + 1) + label} title="Tap for priority and time, drag to reorder"
             aria-haspopup="dialog" aria-keyshortcuts="ArrowUp ArrowDown Enter">
