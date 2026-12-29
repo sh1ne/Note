@@ -1,75 +1,91 @@
-name: Verify and package Noter
+name: Check packaged Noter layout
 on:
   push:
     branches: [checks/wrapped-tasks-c078d62]
 permissions:
+  actions: read
   contents: read
 
 jobs:
-  pages:
+  layout:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    env:
-      CF_PAGES_COMMIT_SHA: c078d623d9bcd794ef0160f489c8fc4bebf25ce9
-      NEXT_TELEMETRY_DISABLED: 1
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v6
         with:
-          persist-credentials: false
           ref: c078d623d9bcd794ef0160f489c8fc4bebf25ce9
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 24
-      - name: Check available Pages publishing method
+          persist-credentials: false
+      - name: Verify exact ZIP and public files
         env:
-          API_CONFIGURED: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
-          ACCOUNT_CONFIGURED: ${{ secrets.CLOUDFLARE_ACCOUNT_ID != '' || vars.CLOUDFLARE_ACCOUNT_ID != '' }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if [[ "$API_CONFIGURED" == true && "$ACCOUNT_CONFIGURED" == true ]]; then
-            echo "Pages API is configured"
-          else
-            echo "Use Pages Direct Upload"
-          fi
-      - run: test "$(git rev-parse HEAD)" = "$CF_PAGES_COMMIT_SHA"
-      - run: npm ci --no-audit --no-fund
-      - run: npm run check
-      - name: Use the same public web app as the deployed login
+          gh api repos/sh1ne/Note/actions/artifacts/18181122933/zip > release.zip
+          echo '57e38bb87212fdb1ad9e777d60970df65a812c0b7cf61a85557624d5e0152cd3  release.zip' | sha256sum -c -
+          unzip -tq release.zip
+          unzip -q release.zip -d out
+          test -f out/index.html
+          test -f out/base/now.html
+          test "$(find out -type f | wc -l)" -eq 67
+          cmp cloudflare/_worker.js out/_worker.js
+          cmp cloudflare/_headers out/_headers
+          cmp public/sw.js out/sw.js
+          cmp public/manifest.json out/manifest.json
+          test -f out/_redirects
+          test -f out/_routes.json
+          grep -rFql 'c078d623d9bcd794ef0160f489c8fc4bebf25ce9' out/_next/static
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Get layout engines
+        run: |
+          python3 -m pip install playwright
+          python3 -m playwright install --with-deps chromium webkit
+      - name: Exercise the packaged CSS with long text and all slider labels
         run: |
           python3 - <<'PY'
-          import json, re, os, sys
-          from concurrent.futures import ThreadPoolExecutor
-          sys.path.insert(0, 'tests')
-          from hosting import request
-          assets = set()
-          for route in ('/', '/base/now', '/login', '/notebook'):
-              html = request(route)[2].decode()
-              assets.update(re.findall(r'(?:href|src)="(/_next/static/[A-Za-z0-9_.%()/\[\]-]+\.js)"', html))
-          with ThreadPoolExecutor(max_workers=4) as pool:
-              data = [body.decode() for status, headers, body in pool.map(request, sorted(assets)) if status == 200]
-          pattern = r'apiKey:"(AIza[\w-]{35})",authDomain:"(note-3cc91\.firebaseapp\.com)",projectId:"(note-3cc91)",storageBucket:"(note-3cc91\.firebasestorage\.app)",messagingSenderId:"([0-9]+)",appId:"(1:[0-9]+:web:[a-f0-9]+)"'
-          values = {match for content in data for match in re.findall(pattern, content)}
-          assert len(values) == 1, 'Could not confirm the live Firebase web app'
-          config = dict(zip('apiKey authDomain projectId storageBucket messagingSenderId appId'.split(), values.pop()))
-          assert config['appId'].split(':')[1] == config['messagingSenderId']
-          with open(os.environ['RUNNER_TEMP'] + '/web.json', 'w') as f:
-              json.dump(config,f)
-          print('PASS public web config matched')
+          import re
+          from pathlib import Path
+          from playwright.sync_api import sync_playwright
+          times = [int(x) for x in re.search(r'estimates = \[([^\]]+)\]',Path('components/editor/taskFields.ts').read_text())[1].split(',')]
+          css = '\n'.join(p.read_text() for p in Path('out/_next/static/css').rglob('*.css'))
+          assert '--rank-space' in css and '.time-badge' in css
+          js = next(p.read_text() for p in Path('out/_next/static').rglob('*.js') if '--time-width:54px' in p.read_text())
+          wide = ','.join(f'[data-minutes="{m}"]' for m in times if m>60 and m%60)
+          css += '.writing-surface :is('+wide+'){--time-width:54px}'
+          with sync_playwright() as pw:
+              for engine in (pw.chromium,pw.webkit):
+                  browser=engine.launch()
+                  page=browser.new_page(is_mobile=True,has_touch=True)
+                  page.route('**/*',lambda route:route.abort())
+                  page.set_content('<meta name="viewport" content="width=device-width, initial-scale=1"><body data-content-font-size></body>')
+                  page.add_style_tag(content=css)
+                  for width in (320,390,430,1024):
+                      page.set_viewport_size({'width':width,'height':844})
+                      count=page.evaluate("""times => {
+                          let checked=0;
+                          for (const theme of ['light','dark']) for(const size of ['medium','large']) {
+                              document.documentElement.dataset.theme=theme
+                              document.body.dataset.fontSize=size
+                              for(const m of times) {
+                                  const time=m<60?m+'m':Math.floor(m/60)+'h'+(m%60?' '+m%60+'m':'')
+                                  const data=m?'data-minutes="'+m+'"':''
+                                  const badge=m?'<span class="time-badge">'+time+'</span>':''
+                                  const label='Review and call back. '.repeat(9)+'W'.repeat(112)
+                                  document.body.innerHTML='<div class="writing-surface p-4"><div class="tiptap"><p data-priority="8" '+data+'>'+label+'</p></div><div class="line-controls"><button style="top:16px;height:36px" '+data+'><span class="line-badges"><span class="rank-badge" data-rank="8">8</span>'+badge+'</span><svg width="16" height="16"></svg></button></div></div>'
+                                  const rank=document.querySelector('.rank-badge'), r=rank.getBoundingClientRect()
+                                  const el=document.querySelector('p'), range=document.createRange()
+                                  range.selectNodeContents(el)
+                                  const lines=Array.from(range.getClientRects())
+                                  if(lines.length<2 || lines.some(l=>l.right>r.left-3) || el.scrollWidth>el.clientWidth+1) throw Error('wrap '+innerWidth+' '+size+' '+time)
+                                  if(m){
+                                      const clock=document.querySelector('.time-badge'), c=clock.getBoundingClientRect()
+                                      if(c.left-r.right!==4 || c.y!==r.y || c.height!==r.height || clock.scrollWidth>clock.clientWidth+1 || getComputedStyle(clock).borderTopStyle!=='solid' || getComputedStyle(clock).backgroundColor===getComputedStyle(rank).backgroundColor) throw Error('badge '+innerWidth+' '+size+' '+time)
+                                  }
+                                  checked++
+                              }
+                          }
+                          return checked
+                      }""",times)
+                      print("PASS",engine.name,width,count,"wrap and badge cases")
+                  browser.close()
           PY
-      - name: Build and check Pages files
-        run: |
-          NOTER_FIREBASE_WEB="$(cat "$RUNNER_TEMP/web.json")" npm run build:cloudflare
-          cmp out/_worker.js cloudflare/_worker.js
-          cmp out/_headers cloudflare/_headers
-          test -f out/_routes.json
-          grep -rFql "$CF_PAGES_COMMIT_SHA" out/_next/static
-          grep -rFql 'note-3cc91.firebaseapp.com' out/_next/static
-          grep -rFql -- '--rank-space' out/_next/static/css
-          grep -rFql -- '--time-width:54px' out/_next/static
-          if grep -rFql 'demo-note.firebaseapp.com' out/_next/static; then exit 1; fi
-          find out -type f | wc -l
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Noter-c078d62
-          path: out/
-          if-no-files-found: error
-          retention-days: 30
