@@ -195,13 +195,40 @@ body:not([data-font-size]) {
 :root { --noter-top: env(safe-area-inset-top, 0px); }
 body { padding: var(--noter-top) env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px); }
 [data-bottom-nav] { padding: 0 env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px); }
-.notebook-page { padding-bottom: 48px; }
+.notebook-page { padding-bottom: 64px; }
+[data-nav-buffer] { height: 14px; cursor: default; user-select: none; }
+.nav-destination > span:first-child { font-size: 21px; line-height: 23px; }
+.nav-destination > .nav-more:first-child { font-size: 25px; line-height: 22px; }
+.nav-destination[aria-current="page"] {
+  background: #78e1c4;
+  color: #062821;
+  font-weight: 700;
+  box-shadow: inset 0 0 0 1px #2eb998;
+}
+[data-theme="light"] .nav-destination[aria-current="page"] {
+  background: #086952;
+  color: white;
+  box-shadow: none;
+}
+[data-bottom-nav] button:focus-visible { outline: 2px solid #619ff6; outline-offset: -2px; }
+@media (hover:hover) and (pointer:fine) {
+  .nav-destination:not([aria-current]):hover { color: var(--text-primary); }
+}
+@media (max-width: 767px) {
+  .nav-add { transform: translateX(6px); }
+  .nav-more { transform: translateX(-6px); }
+}
+.note-heading h1 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+@media (max-height: 500px) {
+  .note-heading h1 { -webkit-line-clamp: 1; }
+}
+.keyboard-up .note-heading h1 { -webkit-line-clamp: 1; }
 .notebook-header { top: var(--noter-top); }
 .notebook-header::before {
   content: ''; position: absolute; left: 0; right: 0; bottom: 100%;
   height: var(--noter-top); background: var(--bg-primary);
 }
-html { scroll-padding-block: calc(110px + var(--noter-top)) 48px; }
+html { scroll-padding-block: calc(110px + var(--noter-top)) 64px; }
 @media (max-width: 767px) {
   input, textarea, select { font-size: max(16px, 1em); }
   body[data-font-size="small"] .tiptap { font-size: 16px; }
@@ -267,7 +294,6 @@ body:has(.editor-shell) {
   scroll-padding-bottom: 8px;
   overflow-anchor: none;
 }
-.editor-scroll > :first-child { flex-shrink: 0; }
 .editor-body, .editor-document { flex: 1 0 auto; width: 100%; }
 .writing-surface { flex: 1 0 auto; cursor: text; }
 .editor-shell [data-bottom-nav] {
@@ -277,3 +303,9 @@ body:has(.editor-shell) {
 }
 .keyboard-up [data-bottom-nav] { display: none; }
 .writing-surface { touch-action: manipulation; }
+.backup-date {
+  border-bottom: 1px solid color-mix(in srgb, var(--text-primary) 12%, transparent);
+  font-variant-numeric: tabular-nums;
+}
+.backup-date:disabled { opacity: 0.55; }
+.backup-date:last-child { border: 0; }

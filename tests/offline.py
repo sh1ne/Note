@@ -112,19 +112,95 @@ def automatic_backup(page):
     unlock(page)
     synced(page)
     tab(page,'More')
-    page.locator('summary').filter(has_text='Backups').click()
-    latest=page.locator('summary').filter(has_text='Last backup')
+    page.locator('summary').filter(has_text='Backup').click()
+    latest=page.locator('.backup-date').first
     expect(latest).to_be_visible()
-    latest.click()
-    with page.expect_download() as download:
-        page.get_by_role('button',name='Download ·').first.click()
-    raw=download.value.path().read_text()
+    expect(page.get_by_text('Download Backup',exact=True)).to_have_count(0)
+    expect(page.get_by_text('Back up now',exact=True)).to_have_count(0)
+    # Inspect an emulator backup through the authenticated read API.
+    token=page.request.post('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo-key',
+        data={'email':email,'password':password,'returnSecureToken':True}).json()['idToken']
+    owner={'Authorization':'Bearer '+token}
+    versions=page.request.get(api, headers=owner).json()
+    raw=page.request.get(api+'?id='+versions[0]['id'],headers=owner).text()
     assert 'Belongs only' not in raw and phrase not in raw and 'noter-photo:' not in raw
     exported=decode_backup(page,json.loads(raw))
     assert len(exported['pictures'])==4 and not exported['missing']
     assert not exported['pending'] and exported['notebooks']
     assert all(not n.get('deletedAt') for book in exported['notebooks'] for n in book['notes'])
     print('PASS automatic Cloudflare backup, authenticated recovery, four photos, guest and second account denied')
+    return json.loads(raw)
+
+def restore_test(a, b, copy):
+    if not os.getenv('PAGES_TEST_BIN'):
+        return
+    api=URL+'/api/backup'
+    token=b.request.post('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo-key',
+        data={'email':email,'password':password,'returnSecureToken':True}).json()['idToken']
+    owner={'Authorization':'Bearer '+token}
+    originals=b.request.get(api,headers=owner).json()
+    version=next(v for v in originals if b.request.get(api+'?id='+v['id'],headers=owner).json()['box']==copy['box'])
+    tab(a,'Now')
+    tab(b,'Now')
+    replace(b,'Edited after the backup')
+    synced(b)
+    expect(a.locator('.tiptap')).to_have_text('Edited after the backup')
+    b.get_by_role('button', name='Create new note',exact=True).click()
+    expect(b.locator('h1')).to_have_text('Note')
+    replace(b,'Created later')
+    synced(b)
+    # Exercise a missing photo in the isolated demo project.
+    pid=next(iter(decode_backup(b,copy)['pictures']))
+    photo='http://127.0.0.1:8080/v1/projects/demo-note/databases/(default)/documents/noterPictures/'+pid
+    assert b.request.delete(photo,headers=owner).ok
+    b.route('**/api/backup', lambda route: route.fulfill(status=503,body='{}'))
+    b.goto(URL+'/base/now')
+    unlock(b)
+    synced(b)
+    tab(b,'More')
+    b.locator('summary').filter(has_text='Backup').click()
+    again=b.get_by_role('button',name='Back up now',exact=True)
+    expect(again).to_be_visible()
+    b.unroute('**/api/backup')
+    again.click()
+    rows=b.locator('.backup-date')
+    expect(rows.first).to_be_visible()
+    expect(again).to_have_count(0)
+    versions=b.request.get(api,headers=owner).json()
+    selected=rows.nth(next(i for i,v in enumerate(versions) if v['id']==version['id']))
+    selected.click()
+    dialog=b.get_by_role('dialog',name='Restore this backup?')
+    expect(dialog).to_contain_text('Trash')
+    dialog.get_by_role('button',name='Cancel').click()
+    expect(a.locator('.tiptap')).to_have_text('Edited after the backup')
+    replace(a,'Safety copy must contain this')
+    synced(a)
+    def block_write(route):
+        if route.request.method=='POST': route.fulfill(status=503,body='{}')
+        else: route.continue_()
+    b.route('**/api/backup',block_write)
+    selected.click()
+    dialog.get_by_role('button',name='Restore',exact=True).click()
+    expect(b.get_by_text('Restore could not be confirmed',exact=False)).to_be_visible()
+    expect(a.locator('.tiptap')).to_have_text('Safety copy must contain this')
+    b.unroute('**/api/backup')
+    selected.click()
+    dialog.get_by_role('button',name='Restore',exact=True).click()
+    expect(b.get_by_text('Backup restored',exact=True)).to_be_visible()
+    expect(a.locator('.tiptap')).to_have_text('Belongs only to the first account')
+    photos(a,4)
+    assert b.request.get(photo,headers=owner).ok
+    versions=b.request.get(api,headers=owner).json()
+    before=decode_backup(b,b.request.get(api+'?id='+versions[0]['id'],headers=owner).json())
+    assert any(n['contentPlain']=='Safety copy must contain this' for book in before['notebooks'] for n in book['notes'])
+    tab(b,'All Notes')
+    expect(b.get_by_text('Travel list',exact=True)).to_be_visible()
+    tab(b,'More')
+    b.get_by_role('button',name='Trash',exact=True).click()
+    expect(b.get_by_title('Restore note')).to_have_count(1)
+    b.get_by_role('button',name='✕',exact=True).click()
+    print('PASS dated restore, retry, cancel, blocked safety write, recovery copy, purged note, missing photo, newer note in Trash and cross-device update')
+
 
 def extended(a,b):
     import base64
@@ -168,11 +244,16 @@ def extended(a,b):
         synced(a)
     photos(b,4)
     print('PASS pasting and dropping pictures and authenticated sync')
-    tab(b,'More')
-    b.locator('summary').filter(has_text='Backups').click()
-    with b.expect_download() as download:
-        b.get_by_text('Download Backup',exact=True).click()
-    data=json.loads(download.value.path().read_text())
+    if os.getenv('PAGES_TEST_BIN'):
+        data=automatic_backup(b)
+    else:
+        b.context.set_offline(True)
+        tab(b,'More')
+        b.locator('summary').filter(has_text='Backup').click()
+        with b.expect_download() as download:
+            b.get_by_text('Download Backup',exact=True).click()
+        data=json.loads(download.value.path().read_text())
+        b.context.set_offline(False)
     exported=decode_backup(b,data)
     assert len(exported['pictures'])==4 and not exported['missing']
     reader=a.context.new_page()
@@ -186,7 +267,6 @@ def extended(a,b):
     expect(reader.locator('#reader')).to_be_visible()
     reader.close()
     print('PASS Web Crypto and the standalone backup reader recovered four encrypted pictures')
-    automatic_backup(b)
     tab(a,'Short')
     replace(a,'Format this line')
     a.keyboard.press('Control+a')
@@ -348,6 +428,7 @@ def extended(a,b):
     expect(b.get_by_text('Trash is empty',exact=True)).to_be_visible()
     b.get_by_role('button',name='✕',exact=True).click()
     print('PASS bulk sync, Trash cancellation, stale confirmation, restore and empty on two devices')
+    restore_test(a,b,data)
     a.evaluate('''()=>{const orig=Date.now;Date.now=()=>orig()+310000;document.dispatchEvent(new Event('visibilitychange'))}''')
     expect(a.locator('[name=phrase]')).to_be_visible()
     expect(a.get_by_placeholder('Search notes...')).to_have_count(0)
@@ -364,6 +445,29 @@ def idle_lock(page):
        Date.now = original;
     }""")
 
+def single_active(page,label):
+    current=page.locator('nav button[aria-current="page"]')
+    expect(current).to_have_count(1)
+    expect(current.locator('span').last).to_have_text(label)
+    colors=page.locator('nav .nav-destination').evaluate_all("buttons=>buttons.map(b=>getComputedStyle(b).backgroundColor)")
+    assert sum(c!='rgba(0, 0, 0, 0)' for c in colors)==1, colors
+
+def above_bar(page):
+    gap=page.locator('[data-nav-buffer]').bounding_box()
+    assert gap['height']>=12
+    url=page.url
+    for offset in (1, 7, gap['height']-1):
+        for fraction in (0.08,0.215,0.57,0.93):
+            page.touchscreen.tap(int(gap['width']*fraction),int(gap['y']+offset))
+            assert not page.evaluate("document.activeElement.isContentEditable")
+            assert page.url==url
+    assert page.locator('nav button').first.evaluate("""b=>{
+        const box=b.getBoundingClientRect(), ic=b.firstElementChild.getBoundingClientRect();
+        const more=b.parentElement.lastElementChild, rect=more.getBoundingClientRect(), dots=more.firstElementChild.getBoundingClientRect();
+        return ic.left+ic.width/2-box.left-box.width/2>=5 && rect.right-rect.width/2-dots.left-dots.width/2>=5;
+    }""")
+    print('PASS one selected tab, inset icons and non-editing strip')
+
 def mobile_layout(page):
     expect(page.locator('time')).to_have_count(0)
     expect(page.locator('nav button')).to_have_count(7)
@@ -373,9 +477,14 @@ def mobile_layout(page):
         boxes = page.locator('nav button').evaluate_all('els=>els.map(el=>el.getBoundingClientRect().toJSON())')
         assert abs(boxes[0]['left']) < 1 and abs(boxes[-1]['right'] - width) < 1
         assert all(x['height'] >= 44 and abs(x['bottom'] - 812) < 1 for x in boxes)
-        assert page.locator('nav').bounding_box()['height'] <= 51
+        assert page.locator('nav').bounding_box()['height'] == 59
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
     page.set_viewport_size(original)
+    initial = page.locator('h1').inner_text()
+    for label in ['Now','Short','Long','Scratch','Short','Now' if initial == 'Now' else 'Scratch']:
+        tab(page,label)
+        single_active(page, label)
+    above_bar(page)
     top = page.locator('.tiptap').bounding_box()['y']
     for label in ('Share Note','Find'):
         page.get_by_title(label,exact=True).tap()
@@ -392,6 +501,11 @@ def caret_and_keyboard(page):
     page.get_by_role('button', name='Create new note', exact=True).first.tap()
     expect(page.locator('h1')).to_contain_text('Note')
     synced(page)
+    custom=page.locator('h1').inner_text()
+    single_active(page,custom)
+    expect(page.locator('nav button')).to_have_count(8)
+    expect(page.locator('nav button').nth(1)).to_have_attribute('aria-current','page')
+    expect(page.locator('nav button').nth(2)).to_contain_text('Scratch')
     editor=page.locator('.tiptap')
     surface=page.locator('.writing-surface')
     async_status=page.get_by_role('status').first
@@ -457,16 +571,34 @@ def caret_and_keyboard(page):
     assert page.evaluate("window.scrollY===0")
     assert page.locator('.notebook-header').bounding_box()['y'] < 2
     tap_bottom()
+    pinned=page.locator('h1').bounding_box()['y']
     for i in range(16):
         page.keyboard.press('Enter')
         page.keyboard.insert_text('Line '+str(i))
     synced(page)
     assert page.locator('.editor-scroll').evaluate('e=>e.scrollTop')>0
+    assert abs(page.locator('h1').bounding_box()['y']-pinned)<1
     for title in ['Back','Undo','Redo','Share Note','Find']:
         box = page.get_by_title(title,exact=True).bounding_box()
         assert 0 <= box['y'] < 58
     assert page.evaluate("window.scrollY===0")
     page.set_viewport_size(original)
+    page.get_by_role('button',name='Create new note',exact=True).tap()
+    expect(page.locator('h1')).not_to_have_text(custom)
+    second=page.locator('h1').inner_text()
+    single_active(page,second)
+    expect(page.locator('nav button')).to_have_count(8)
+    tab(page,'Short')
+    single_active(page,'Short')
+    expect(page.locator('nav button')).to_have_count(7)
+    tab(page,'All Notes')
+    single_active(page,'All Notes')
+    expect(page.get_by_text(second,exact=True)).to_be_visible()
+    page.get_by_text(custom,exact=True).click()
+    single_active(page,custom)
+    page.get_by_title('Back',exact=True).tap()
+    single_active(page,'All Notes')
+    print('PASS temporary tab replacement, title pinned on scroll, list reopen and Back')
     print('PASS blank tap, exact in-text caret, save transitions, keyboard resize and pinned actions')
 
 
@@ -569,7 +701,12 @@ def run(pw, profile):
         synced(a)
         assert len(stored(a, 'notes')) == 4
         assert not stored(a, 'syncQueue')
-        print('PASS empty note, immediate tab switch and durable upload')
+        tab(a,'Now')
+        tab(a,'Short')
+        a.locator('nav').get_by_text('Now',exact=True).hover()
+        single_active(a,'Short')
+        tab(a,'Scratch')
+        print('PASS empty note, desktop hover and immediate tab switch with durable upload')
         sign_in(b)
         expect(b.locator('.tiptap')).to_have_text('The last keystroke!')
         mobile_layout(b)
@@ -605,11 +742,13 @@ def run(pw, profile):
         b.locator('input[type=text]').first.fill('Travel list')
         b.locator('input[type=text]').first.press('Enter')
         expect(b.locator('h1')).to_have_text('Travel list')
+        single_active(b,'Travel list')
         expect(b.get_by_role('status').first).to_have_text('Saved here · Offline')
         b.reload()
         unlock(b)
         expect(b.locator('.tiptap')).to_have_text('Made offline!')
         expect(b.locator('h1')).to_have_text('Travel list')
+        single_active(b,'Travel list')
         assert len(stored(b, 'syncQueue')) == 2
         print('PASS browser process restart offline, create, edit, rename and reload')
         phone.set_offline(False)
@@ -649,7 +788,7 @@ def run(pw, profile):
         replace(b, 'Keep my latest sentence')
         expect(b.get_by_role('status').first).to_have_text('Saved here · Offline')
         tab(b, 'More')
-        b.locator('summary').filter(has_text='Backups').click()
+        b.locator('summary').filter(has_text='Backup').click()
         expect(b.get_by_text('Download Backup', exact=True)).to_be_visible()
         with b.expect_download() as export:
             b.get_by_text('Download Backup', exact=True).click()

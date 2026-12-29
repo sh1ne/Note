@@ -28,13 +28,13 @@ import { useTabNavigation } from '@/hooks/useTabNavigation';
 import { newNote } from '@/lib/utils/noteHelpers';
 
 import { getSyncQueue } from '@/lib/utils/localStorage';
-import { downloadVersion } from '@/lib/firebase/automaticBackup';
+import BackupPicker from './BackupPicker';
 import { backup } from '@/lib/firebase/storage';
 
 const icons = {
   Notebooks: 'M5 3h13a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H5zM9 3v18M3 7h3M3 12h3M3 17h3',
   Appearance: 'M3 18 9 5l6 13M5 14h8M16 10c5-2 5 1 5 4v4m0-4c-8-1-6 7 0 3',
-  'Backups': 'M7 18a5 5 0 0 1-.9-9.9A6.2 6.2 0 0 1 18 9a4.5 4.5 0 0 1 0 9M12 12v9m-3-3 3 3 3-3',
+  'Backup': 'M7 18a5 5 0 0 1-.9-9.9A6.2 6.2 0 0 1 18 9a4.5 4.5 0 0 1 0 9M12 12v9m-3-3 3 3 3-3',
   Trash: 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7',
 };
 function Icon({ name }: { name: keyof typeof icons }) {
@@ -59,7 +59,7 @@ function Section({
   children,
   hint,
 }: {
-  title: 'Notebooks' | 'Appearance' | 'Backups';
+  title: 'Notebooks' | 'Appearance' | 'Backup';
   children: React.ReactNode;
   hint?: string;
 }) {
@@ -102,7 +102,7 @@ export default function MorePage() {
   const [exporting, setExporting] = useState(false);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' | 'info' } | null>(null);
   // Use tabs for bottom navigation
-  const { tabs, activeTabId, setActiveTabId, getTabById } = useTabs({
+  const { tabs, activeTabId, getTabById } = useTabs({
     notebookId: notebookId || '',
     defaultTabName: 'More',
   });
@@ -413,39 +413,24 @@ export default function MorePage() {
               ))}
             </div>
           </Section>
-          <Section title="Backups" hint={history?.failed ? 'Check backup' : ''}>
-            <div>
-              <p className="font-medium">Automatic · Cloudflare</p>
-              <p className="text-text-secondary">Encrypted notes and photos back up after sync while Noter is open. Trash is excluded.</p>
-            </div>
-            {!isOnline ? (
-              <p>Offline. Backups resume when you reconnect. A download now includes only what’s saved here.</p>
-            ) : history?.message && (
-              <p role={history.failed ? 'alert' : undefined} className={history.failed ? 'text-amber-500' : 'text-text-secondary'}>{history.message}</p>
+          <Section title="Backup" hint={history?.failed ? 'Retry' : ''}>
+            {isOnline ? (
+              <BackupPicker onRestored={() => {
+                void loadNotebooks();
+                setToast({message:'Backup restored',type:'success'});
+              }} fallback={
+                <button className="block min-h-11 underline" onClick={downloadBackup} disabled={exporting}>
+                  {exporting ? 'Preparing…' : 'Download Backup'}
+                </button>
+              }/>
+            ) : (
+              <>
+                <p>Reconnect to restore. Offline copies include only data saved here.</p>
+                <button className="min-h-11 underline" onClick={downloadBackup} disabled={exporting}>
+                  {exporting ? 'Preparing…' : 'Download Backup'}
+                </button>
+              </>
             )}
-            {isOnline && user && !!history?.versions.length && (
-              <details>
-                <summary className="cursor-pointer py-2">Last backup · {new Date(history.versions[0].at).toLocaleString('en-US', {dateStyle:'short',timeStyle:'short'})}</summary>
-                <div className="max-h-44 overflow-y-auto">
-                  {history.versions.map(version => (
-                    <button key={version.id} disabled={exporting} className="min-h-11 block underline" onClick={async () => {
-                      setExporting(true);
-                      try { await downloadVersion(user.uid, version); }
-                      catch { setToast({ message: 'Could not verify this copy. Try again in a minute.', type: 'error' }); }
-                      finally { setExporting(false); }
-                    }}>
-                      Download · {new Date(version.at).toLocaleString('en-US', {dateStyle:'short',timeStyle:'medium'})}
-                    </button>
-                  ))}
-                </div>
-              </details>
-            )}
-            <button className="bg-bg-primary rounded-xl w-full font-medium min-h-11" onClick={downloadBackup} disabled={exporting}>
-              {exporting ? 'Preparing…' : 'Download Backup'}
-            </button>
-            <p className="text-text-secondary">Save the viewer once. It opens a backup with your passphrase even if Noter is unavailable.</p>
-            <a className="flex items-center justify-center min-h-11 underline underline-offset-4"
-              download="Noter-Backup-Reader.html" href="/recover.html">Download backup viewer</a>
           </Section>
           <button
             className="more-trash"
@@ -646,7 +631,6 @@ export default function MorePage() {
           onTabClick={async (tabId: string) => {
             const tab = getTabById(tabId);
             if (!tab) return;
-            setActiveTabId(tabId);
             await navigateToTab(tab);
           }}
           onCreateNote={async () => {

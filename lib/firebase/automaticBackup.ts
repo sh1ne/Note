@@ -6,8 +6,9 @@ import { unlocked, unseal } from '../vault';
 import { auth, db } from './config';
 import { readNote } from './firestore';
 import { backup } from './storage';
+import { applyArchive, inspectArchive, checkReady, RestoreError, type Archive } from './restore';
 
-type Version = { id: string; at: string; revision: string; sha: string };
+export type Version = { id: string; at: string; revision: string; sha: string };
 type History = { versions: Version[]; message: string; failed?: boolean };
 const initial: History = { versions: [], message: 'Waiting for Firebase' };
 const tooLarge = 'Backup exceeds 24 MB. Download a copy below.';
@@ -93,13 +94,30 @@ async function snapshot(uid: string, last?: Version) {
   const { version, salt, check } = encrypted.header;
   const body = JSON.stringify({ ...encrypted, header: { version, salt, check } });
   if (body.length > 24 * 1024 * 1024) throw Error(tooLarge);
-  return { body, revision };
+  return { body, revision, books, docs };
+}
+
+async function upload(uid: string, copy: { body: string; revision: string }, signal: AbortSignal) {
+  const response = await request(uid, '', signal, copy.body, copy.revision);
+  const saved: Version = await response.json();
+  if (!saved.id || saved.revision !== copy.revision) throw Error('Invalid receipt');
+  if (response.status === 201) {
+    if (saved.sha !== (await sha(copy.body))) throw Error('Backup not verified');
+  } else {
+    // A second device may have used a different random encryption nonce.
+    await verifiedDownload(uid, saved, signal);
+  }
+  return saved;
 }
 
 export function useAutomaticBackup(uid: string, fresh: boolean, notes: Note[] | undefined) {
   const [history, setHistory] = useState<History>(initial);
   const schedule = useRef<() => void>(() => {});
   const ready = useRef(false);
+  const retryNow = useRef<() => void>(() => {});
+  const restoreNow = useRef<(version: Version) => Promise<void>>(async () => {
+    throw Error('Unavailable');
+  });
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
@@ -134,15 +152,7 @@ export function useAutomaticBackup(uid: string, fresh: boolean, notes: Note[] | 
         if (signal.aborted) return;
         if (copy) {
           setHistory({ versions, message: 'Backing up…' });
-          const response = await request(uid, '', signal, copy.body, copy.revision);
-          const saved: Version = await response.json();
-          if (!saved.id || saved.revision !== copy.revision) throw Error('Invalid receipt');
-          if (response.status === 201) {
-            if (saved.sha !== (await sha(copy.body))) throw Error('Backup not verified');
-          } else {
-            // Another device archived this revision with a different random nonce.
-            await verifiedDownload(uid, saved, signal);
-          }
+          const saved = await upload(uid, copy, signal);
           versions = [saved, ...versions.filter((v) => v.id !== saved.id)].slice(0, 20);
           next = Date.now() + interval;
         }
@@ -166,6 +176,37 @@ export function useAutomaticBackup(uid: string, fresh: boolean, notes: Note[] | 
       dirty = true;
       plan();
     };
+    retryNow.current = () => {
+      if (busy || signal.aborted) return;
+      next = 0;
+      window.clearTimeout(timer);
+      dirty = true;
+      void run();
+    };
+    restoreNow.current = async (version) => {
+      if (busy || !ready.current || !versions.some((v) => v.id === version.id && v.sha === version.sha))
+        throw new RestoreError('Wait for sync and try again.');
+      busy = true;
+      clearTimeout(timer);
+      try {
+        await checkReady(uid, signal);
+        const data = await verifiedDownload(uid, version, signal);
+        const target = inspectArchive(uid, data);
+        const before = await snapshot(uid);
+        if (!before) throw new RestoreError('Could not back up current notes.');
+        await checkReady(uid, signal);
+        const saved = await upload(uid, before, signal);
+        // Require a readable, authenticated safety copy before changing notes.
+        inspectArchive(uid, await verifiedDownload(uid, saved, signal));
+        versions = [saved, ...versions.filter((v) => v.id !== saved.id)].slice(0, 20);
+        setHistory({ versions, message: '' });
+        await applyArchive(uid, target, before, signal);
+      } finally {
+        busy = false;
+        next = 0;
+        change();
+      }
+    };
     schedule.current = change;
     const events = ['online', 'note-synced', 'pageshow', 'noter-books-changed'];
     events.forEach((event) => window.addEventListener(event, change));
@@ -183,7 +224,7 @@ export function useAutomaticBackup(uid: string, fresh: boolean, notes: Note[] | 
     ready.current = fresh;
     if (fresh) schedule.current();
   }, [fresh, notes, uid]);
-  return history;
+  return { ...history, retry: () => retryNow.current(), restore: (v: Version) => restoreNow.current(v) };
 }
 
 async function verifiedDownload(uid: string, version: Version, signal: AbortSignal) {
@@ -192,15 +233,5 @@ async function verifiedDownload(uid: string, version: Version, signal: AbortSign
   if ((await sha(raw)) !== version.sha || !unlocked(uid)) throw Error('Backup unavailable');
   const data = JSON.parse(raw);
   if (data.uid !== uid || data.format !== 'noter-1') throw Error('Invalid backup');
-  unseal('export', data.box);
-  return raw;
-}
-
-export async function downloadVersion(uid: string, version: Version) {
-  const raw = await verifiedDownload(uid, version, AbortSignal.timeout(60000));
-  const link = document.createElement('a');
-  link.href = URL.createObjectURL(new Blob([raw], { type: 'application/json' }));
-  link.download = 'noter-' + version.at.replace(/[:.]/g, '-') + '.json';
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+  return unseal<Archive>('export', data.box);
 }

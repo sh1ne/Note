@@ -123,8 +123,8 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
   }, [showShareMenu, showFind]);
 
   const { tabs: storedTabs } = useTabs({ notebookId });
-  const tabs = note.tabId === 'staple' ? storedTabs : [...storedTabs.filter(t => t.id !== note.tabId), {
-    id: note.tabId, name: note.title, notebookId, icon: '📄', isLocked: false, isStaple: false,
+  const tabs = note.tabId === 'staple' ? storedTabs : [...storedTabs, {
+    id: 'entry:' + note.id, name: note.title, notebookId, icon: '📄', isLocked: false, isStaple: false,
     order: 0, createdAt: note.createdAt,
   }];
   const activeTabId = findNoteTab(note, tabs)?.id || '';
@@ -146,8 +146,9 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
   }
   const handleTabClick = async (id: string) => {
     if (!canLeave()) return;
+    const origin = location.href;
     const tab = tabs.find(t => t.id === id);
-    if (tab && tab.id !== activeTabId && await saveNote()) navigateToTab(tab);
+    if (tab && tab.id !== activeTabId && await saveNote() && location.href === origin) navigateToTab(tab);
   };
   const handleCreateNote = async () => {
     if (!canLeave() || !user || !await saveNote()) return;
@@ -552,8 +553,7 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
         cancelText="Cancel"
       />
 
-      <div className="editor-scroll">
-      <div className="bg-bg-secondary border-b border-bg-secondary px-4 py-2">
+      <div className="note-heading shrink-0 bg-bg-secondary border-b border-bg-secondary px-4 py-2">
         <div className="max-w-4xl mx-auto">
           {isEditingTitle ? (
             <input
@@ -606,6 +606,7 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
       </div>
 
       {/* Editor */}
+      <div className="editor-scroll">
       <div className="editor-body max-w-4xl mx-auto">
         <RichTextEditor
           onPhoto={addPhoto}

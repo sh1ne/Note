@@ -7,7 +7,7 @@ export const stapleNames = ['Scratch', 'Now', 'Short-Term', 'Long-term'];
 export function findNoteTab(note: Note, tabs: Tab[]) {
   return note.tabId === 'staple'
     ? tabs.find(t => t.name === note.title && t.isStaple)
-    : tabs.find(t => t.id === note.tabId);
+    : tabs.find(t => !t.isStaple && t.id === 'entry:' + note.id);
 }
 
 export function notePath(book: string, note: Note) {

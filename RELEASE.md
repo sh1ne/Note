@@ -45,7 +45,7 @@ The live site is [Noter](https://noter.ryankrajniak.com/) with [Now](https://not
 - [ ] Verify encrypted records contain no readable notebook name, title, note body or image link.
 - [ ] Verify the Home Screen icon from Safari opens Now in the default notebook, including after changing the default.
 - [ ] Open Now from Safari and the installed app. Time the launch and unlock separately. After idle lock, confirm that AutoFill offers the passphrase and that the email login is still separate.
-- [ ] Check + and More in portrait and landscape. Dismiss Find and Share by tapping outside each. Tap below text, then tap inside a word. Verify caret position and that the action bar stays visible with the keyboard open.
+- [ ] Check + and More in portrait and landscape. Confirm only one tab is highlighted, a custom note appears between + and Scratch, and tapping above the buttons leaves the keyboard closed. Dismiss Find and Share by tapping outside each. Tap below text, then tap inside a word. Verify caret position and that the action bar and title stay visible with the keyboard open.
 - [ ] Verify text and pictures on desktop, iPhone Safari and the installed web app. Check a camera photo and a screenshot in both directions.
 - [ ] Edit offline, wait for Saved here · Offline, close the app, reopen and unlock offline. Reconnect with the app open. Check for exactly one updated note.
 - [ ] Confirm simultaneous edits produce a conflict copy and preserve both versions.
@@ -57,7 +57,7 @@ The live site is [Noter](https://noter.ryankrajniak.com/) with [Now](https://not
 ## Automatic backup verification
 
 - [ ] With a test note and photo, wait for Firebase confirmation and a dated backup in More.
-- [ ] Download the dated Cloudflare copy, open it offline with the viewer and verify the text and image.
+- [ ] On a disposable notebook, select a dated copy under More → Backup and cancel. Confirm a restore and verify the text, photos, Trash and pre-restore copy on a second device.
 - [ ] Edit the test note, allow five minutes with the app open and check both versions.
 - [ ] Confirm a signed-out request to `/api/backup` returns 401 and no archive data.
 - [ ] Verify the bottom row touches the screen edge with the keyboard closed. Tap the bottom of a short note, type and verify Back, Undo and sync stay visible in the installed iPhone app.
