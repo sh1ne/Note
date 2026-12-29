@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Editor } from '@tiptap/react';
+import { EditorState } from '@tiptap/pm/state';
 import type { Note } from '@/lib/types';
 import { isPending, matches, writeDraft } from '@/lib/utils/localStorage';
+import { doc, getDocFromServer } from 'firebase/firestore';
+import { db } from '@/lib/firebase/config';
+import { readNote } from '@/lib/firebase/firestore';
 import { syncNow } from '@/lib/firebase/noteSync';
 import { extractImageUrls } from '@/lib/utils/imageHelpers';
 
@@ -28,7 +32,14 @@ export function useNote(initial: Note, fresh: boolean) {
       if (pending) { setStatus('Pending'); return; }
       if ((incoming.revision || 0) < (before.revision || 0)) return;
       if (!matches(before, incoming) && before.content !== incoming.content) {
-        editor.current?.commands.setContent(incoming.content, false);
+        // A complete remote replacement starts a fresh editing history.
+        // Undo must never reinsert old text into another device's newer version.
+        const instance = editor.current;
+        if (instance && !instance.isDestroyed) {
+          const {doc, selection, plugins} = instance.state;
+          instance.view.updateState(EditorState.create({doc, selection, plugins}));
+          instance.chain().setMeta('addToHistory', false).setContent(incoming.content, false).run();
+        }
       }
       current.current = incoming;
       setNote(incoming);
@@ -57,6 +68,48 @@ export function useNote(initial: Note, fresh: boolean) {
       window.removeEventListener('note-sync-error', retry);
     };
   }, [initial, fresh]);
+
+  // A second tab can drain our shared queue. Undoing back to the last
+  // server value then needs no write, so there may be no snapshot event.
+  // Verify the exact visible version independently if its receipt is missing.
+  useEffect(() => {
+    if (!fresh || (status !== 'Pending' && status !== 'Retrying')) return;
+    let active = true;
+    let delay = 2500;
+    let timer: ReturnType<typeof setTimeout>;
+    const stillCurrent = () => active && navigator.onLine && current.current === note &&
+      !writing.current && !failed.current;
+    const check = async () => {
+      if (!stillCurrent()) return;
+      try {
+        if (await isPending(note.id)) {
+          if (stillCurrent()) await syncNow();
+          if (!stillCurrent() || await isPending(note.id)) return;
+        }
+        if (!stillCurrent()) return;
+        const snapshot = await getDocFromServer(doc(db, 'noterNotes', note.id));
+        if (!stillCurrent() || !snapshot.exists() || snapshot.metadata.fromCache ||
+            snapshot.metadata.hasPendingWrites) return;
+        const confirmed = readNote(snapshot);
+        if (confirmed.deletedAt || confirmed.userId !== note.userId ||
+            confirmed.notebookId !== note.notebookId || !matches(confirmed, note) ||
+            (confirmed.revision || 0) < (note.revision || 0) ||
+            await isPending(note.id) || !stillCurrent()) return;
+        current.current = confirmed;
+        setNote(confirmed);
+        setStatus('Synced');
+      } catch {
+        // Connectivity or an expired session cannot establish a receipt.
+      } finally {
+        if (stillCurrent()) {
+          delay = Math.min(delay * 2, 30000);
+          timer = setTimeout(check, delay);
+        }
+      }
+    };
+    timer = setTimeout(check, delay);
+    return () => { active = false; clearTimeout(timer); };
+  }, [status, note, fresh]);
 
   const edit = useCallback((update: Partial<Note>) => {
     const before = current.current;

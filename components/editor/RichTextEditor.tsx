@@ -1,7 +1,9 @@
 'use client';
 
 import { revealCaret, useEditorViewport, useTextTap } from './viewport';
-import { useEditor, EditorContent } from '@tiptap/react';
+import { useEditor, EditorContent, useEditorState, type Editor } from '@tiptap/react';
+import { closeHistory } from '@tiptap/pm/history';
+import PhotoViewer from './PhotoViewer';
 import { useEffect } from 'react';
 import StarterKit from '@tiptap/starter-kit';
 import TextAlign from '@tiptap/extension-text-align';
@@ -37,7 +39,8 @@ export default function RichTextEditor({
 
   
   const editor = useEditor({
-    immediatelyRender: false, // Fix SSR hydration warnings
+    immediatelyRender: false,
+    shouldRerenderOnTransaction: false,
     extensions: [
       StarterKit.configure({
         // Exclude codeBlock from StarterKit since we're not using it
@@ -134,6 +137,7 @@ export default function RichTextEditor({
   return (
     <div className="editor-document bg-bg-primary text-text-primary" data-content-font-size>
       <EditorToolbar editor={editor} />
+      <PhotoViewer editor={editor} />
       <div className="writing-surface p-4">
         <EditorContent editor={editor} />
       </div>
@@ -212,7 +216,11 @@ export default function RichTextEditor({
         .tiptap img {
           max-width: 100%;
           height: auto;
-          cursor: pointer;
+          cursor: zoom-in;
+          -webkit-touch-callout: none;
+          -webkit-user-drag: none;
+          -webkit-user-select: none;
+          user-select: none;
           display: block;
         }
         /* Images with explicit width (set via ImageResize) will override max-width via inline style */
@@ -226,178 +234,54 @@ export default function RichTextEditor({
   );
 }
 
-function EditorToolbar({ editor }: { editor: any }) {
-  // Check alignment states
-  const isCenterActive = editor.isActive({ textAlign: 'center' });
-  const isRightActive = editor.isActive({ textAlign: 'right' });
-  const isJustifyActive = editor.isActive({ textAlign: 'justify' });
-  
-  // Only show left as active if no other alignment is set
-  // This prevents default left alignment from incorrectly showing as active
-  // TipTap considers left as "active" by default, so we only show it if explicitly needed
-  const isLeftActive = !isCenterActive && !isRightActive && !isJustifyActive && 
-                       editor.isActive({ textAlign: 'left' }) &&
-                       editor.getHTML().includes('style="text-align:left"');
+const tools = [
+  ['Bold', 'bold', 'toggleBold', <strong key="b">B</strong>],
+  ['Italic', 'italic', 'toggleItalic', <em key="i">I</em>],
+  ['Underline', 'underline', 'toggleUnderline', <u key="u">U</u>],
+  ['Strikethrough', 'strike', 'toggleStrike', <s key="s">S</s>],
+  ['Bullet List', 'bulletList', 'toggleBulletList', '•'],
+  ['Numbered List', 'orderedList', 'toggleOrderedList', '1.'],
+  ['Task List', 'taskList', 'toggleTaskList', <svg key="check" width="17" height="17" viewBox="0 0 20 20" stroke="currentColor" fill="none" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="2" width="16" height="16" rx="3"/><path d="m6 10 3 3 5-6"/></svg>],
+] as const;
+const alignments = ['Left', 'Center', 'Right'] as const;
 
+function EditorToolbar({ editor }: { editor: Editor }) {
+  // Read both the current selection and the marks queued at a collapsed caret.
+  const pressed = useEditorState({
+    editor,
+    selector: ({editor: ed}) => [
+      ...tools.map(([, name]) => ed.isFocused && ed.isActive(name)),
+      ...alignments.map((name) => ed.isFocused && ed.isActive({ textAlign: name.toLowerCase() })),
+    ],
+  });
+  function step() {
+    // Start a separate undo group even for two rapid formatting taps.
+    return editor.chain().command(({tr}) => { closeHistory(tr); return true; });
+  }
   return (
     <div className="editor-toolbar flex items-center gap-1 px-2 py-1 border-b border-bg-secondary bg-bg-primary sticky top-0 shrink-0 z-10 overflow-x-auto"
-      onMouseDown={(event) => event.preventDefault()}>
-      <div className="flex items-center gap-1 flex-nowrap min-w-0 max-w-full">
-      {/* Text Formatting */}
-      <button
-        onClick={(e) => {
-          e.preventDefault();
-          editor.chain().focus(undefined, { scrollIntoView: false }).toggleBold().run();
-        }}
-        className={`px-2 py-1.5 rounded transition-all text-text-primary hover:text-text-primary shrink-0 ${
-          editor.isActive('bold') 
-            ? 'bg-blue-600/20 border-2 border-blue-500 text-blue-400 font-semibold' 
-            : 'border-2 border-transparent hover:bg-bg-primary/30'
-        }`}
-        title="Bold"
-      >
-        <strong>B</strong>
-      </button>
-      <button
-        onClick={(e) => {
-          e.preventDefault();
-          editor.chain().focus(undefined, { scrollIntoView: false }).toggleItalic().run();
-        }}
-        className={`px-2 py-1.5 rounded transition-all text-text-primary hover:text-text-primary shrink-0 ${
-          editor.isActive('italic') 
-            ? 'bg-blue-600/20 border-2 border-blue-500 text-blue-400 font-semibold' 
-            : 'border-2 border-transparent hover:bg-bg-primary/30'
-        }`}
-        title="Italic"
-      >
-        <em>I</em>
-      </button>
-      <button
-        onClick={(e) => {
-          e.preventDefault();
-          editor.chain().focus(undefined, { scrollIntoView: false }).toggleUnderline().run();
-        }}
-        className={`px-2 py-1.5 rounded transition-all text-text-primary hover:text-text-primary shrink-0 ${
-          editor.isActive('underline') 
-            ? 'bg-blue-600/20 border-2 border-blue-500 text-blue-400 font-semibold' 
-            : 'border-2 border-transparent hover:bg-bg-primary/30'
-        }`}
-        title="Underline"
-      >
-        <u>U</u>
-      </button>
-      <button
-        onClick={(e) => {
-          e.preventDefault();
-          editor.chain().focus(undefined, { scrollIntoView: false }).toggleStrike().run();
-        }}
-        className={`px-2 py-1.5 rounded transition-all text-text-primary hover:text-text-primary shrink-0 ${
-          editor.isActive('strike') 
-            ? 'bg-blue-600/20 border-2 border-blue-500 text-blue-400 font-semibold' 
-            : 'border-2 border-transparent hover:bg-bg-primary/30'
-        }`}
-        title="Strikethrough"
-      >
-        <s>S</s>
-      </button>
-
-      {/* Lists */}
-      <button
-        onClick={(e) => {
-          e.preventDefault();
-          editor.chain().focus(undefined, { scrollIntoView: false }).toggleBulletList().run();
-        }}
-        className={`px-2 py-1.5 rounded transition-all text-text-primary hover:text-text-primary shrink-0 ${
-          editor.isActive('bulletList') 
-            ? 'bg-blue-600/20 border-2 border-blue-500 text-blue-400 font-semibold' 
-            : 'border-2 border-transparent hover:bg-bg-primary/30'
-        }`}
-        title="Bullet List"
-      >
-        •
-      </button>
-      <button
-        onClick={(e) => {
-          e.preventDefault();
-          editor.chain().focus(undefined, { scrollIntoView: false }).toggleOrderedList().run();
-        }}
-        className={`px-2 py-1.5 rounded transition-all text-text-primary hover:text-text-primary shrink-0 ${
-          editor.isActive('orderedList') 
-            ? 'bg-blue-600/20 border-2 border-blue-500 text-blue-400 font-semibold' 
-            : 'border-2 border-transparent hover:bg-bg-primary/30'
-        }`}
-        title="Numbered List"
-      >
-        1.
-      </button>
-      <button
-        onClick={(e) => {
-          e.preventDefault();
-          editor.chain().focus(undefined, { scrollIntoView: false }).toggleTaskList().run();
-        }}
-        className={`px-2 py-1.5 rounded transition-all text-text-primary hover:text-text-primary shrink-0 ${
-          editor.isActive('taskList') 
-            ? 'bg-blue-600/20 border-2 border-blue-500 text-blue-400 font-semibold' 
-            : 'border-2 border-transparent hover:bg-bg-primary/30'
-        }`}
-        title="Task List"
-      >
-        ☑
-      </button>
-
-      {/* Image Upload - Removed from toolbar, now in title bar */}
-
-      {/* Alignment */}
-      <button
-        onClick={(e) => {
-          e.preventDefault();
-          editor.chain().focus(undefined, { scrollIntoView: false }).setTextAlign('left').run();
-        }}
-        className={`px-2 py-1.5 rounded transition-all text-text-primary hover:text-text-primary shrink-0 ${
-          isLeftActive 
-            ? 'bg-blue-600/20 border-2 border-blue-500 text-blue-400' 
-            : 'border-2 border-transparent hover:bg-bg-primary/30'
-        }`}
-        title="Align Left"
-      >
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
-          <path d="M2 2h12v1H2V2zm0 3h8v1H2V5zm0 3h12v1H2V8zm0 3h8v1H2v-1z"/>
-        </svg>
-      </button>
-      <button
-        onClick={(e) => {
-          e.preventDefault();
-          editor.chain().focus(undefined, { scrollIntoView: false }).setTextAlign('center').run();
-        }}
-        className={`px-2 py-1.5 rounded transition-all text-text-primary hover:text-text-primary shrink-0 ${
-          editor.isActive({ textAlign: 'center' }) 
-            ? 'bg-blue-600/20 border-2 border-blue-500 text-blue-400' 
-            : 'border-2 border-transparent hover:bg-bg-primary/30'
-        }`}
-        title="Align Center"
-      >
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
-          <path d="M2 2h12v1H2V2zm2 3h8v1H4V5zm-2 3h12v1H2V8zm2 3h8v1H4v-1z"/>
-        </svg>
-      </button>
-      <button
-        onClick={(e) => {
-          e.preventDefault();
-          editor.chain().focus(undefined, { scrollIntoView: false }).setTextAlign('right').run();
-        }}
-        className={`px-2 py-1.5 rounded transition-all text-text-primary hover:text-text-primary shrink-0 ${
-          editor.isActive({ textAlign: 'right' }) 
-            ? 'bg-blue-600/20 border-2 border-blue-500 text-blue-400' 
-            : 'border-2 border-transparent hover:bg-bg-primary/30'
-        }`}
-        title="Align Right"
-      >
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
-          <path d="M2 2h12v1H2V2zm4 3h8v1H6V5zm-4 3h12v1H2V8zm4 3h8v1H6v-1z"/>
-        </svg>
-      </button>
-      </div>
+      onMouseDown={event => event.preventDefault()} role="group" aria-label="Text formatting">
+      {tools.map(([label, name, command, icon], index) => (
+        <button key={name} type="button" title={label} aria-label={label} aria-pressed={pressed[index]}
+          onClick={() => {
+            step()[command]().run();
+            editor.view.focus();
+          }}>
+          {icon}
+        </button>
+      ))}
+      {alignments.map((name, index) => (
+        <button type="button" key={name} title={'Align ' + name} aria-label={'Align ' + name}
+          aria-pressed={pressed[tools.length + index]}
+          onClick={() => {
+            step().setTextAlign(name.toLowerCase()).run();
+            editor.view.focus();
+          }}>
+          <svg width="17" height="17" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+            <path d={`M2 2h12v1.5H2zM${2+index*2} 5h8v1.5h-8zM2 8h12v1.5H2zM${2+index*2} 11h8v1.5h-8z`}/>
+          </svg>
+        </button>
+      ))}
     </div>
   );
 }
-

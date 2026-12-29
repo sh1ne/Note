@@ -11,6 +11,13 @@ A personal notebook for iPhone and desktop with offline edits, checklists, photo
 3. The regular site opens Scratch. The Home Screen icon opens Now in the default notebook. Use **+** for custom notes. The open custom note occupies one slot between **+** and **Scratch**. Switching away removes that shortcut. The note stays in **All Notes**. **All Notes** lists custom notes. Search also checks Scratch, Now, Short-Term and Long-term. **More** has theme, font, notebook, Trash and backup controls.
 4. Stay signed in for normal use. The page locks after five idle minutes or on reload. Keep your device screen lock enabled. Use **Sign Out** to end the Firebase session. For iPhone AutoFill, save the passphrase separately under **Noter unlock** for the same website. Keep your email login entry for the sign-in page. Safari and the Home Screen app may each ask for sign-in once.
 
+## Editing
+
+- **Select All** beside the title selects the note body. **Share → Copy to Clipboard** copies selected text or the entire body if there is no selection. The title is excluded.
+- Mint arrows are available. Each formatting command gets a separate undo step. Opening a different note, reloading, or receiving a replacement from another device starts a fresh edit history.
+- Hold a photo to enlarge it. Tap the photo to switch between fit and 2×, drag to pan, and use **×** or **Escape** to close.
+- Each phone navigation target is 58 pixels tall. The 17-pixel strip above the targets ignores taps. The plus sign flashes mint when pressed, and the new note takes the active tab.
+
 ## Saving and backup
 
 - Purple **Saving…** means a local write is in progress. Blue **Sync pending** means the current edit is saved here and waiting for Firebase. Green **Synced: Firebase** means the note has no outstanding edits and the notebook has a confirmed server snapshot. **Checking** means confirmation is pending. **Saved here · Offline** means edits can only sync after reconnecting. Leave Noter open and unlocked until sync finishes. For **Not saved**, keep the page open, copy the text and retry.

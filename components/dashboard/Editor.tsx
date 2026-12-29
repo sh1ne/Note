@@ -6,6 +6,9 @@ import { useAuth } from '@/contexts/AuthContext';
 import SyncStatus from '@/components/common/SyncStatus';
 import { Note } from '@/lib/types';
 import { useBook } from './Book';
+import HistoryActions from '@/components/editor/HistoryActions';
+import type { Selection } from '@tiptap/pm/state';
+import type { Editor as TextEditor } from '@tiptap/react';
 import RichTextEditor from '@/components/editor/RichTextEditor';
 import BottomNav from '@/components/layout/BottomNav';
 import LoadingSpinner from '@/components/common/LoadingSpinner';
@@ -65,7 +68,35 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
   const plainText = note.contentPlain;
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [titleValue, setTitleValue] = useState(note.title);
-  const [editor, setEditorState] = useState<any>(null);
+  const [editor, setEditorState] = useState<TextEditor | null>(null);
+  const copySelection = useRef<Selection | null>(null);
+  function toggleShare() {
+    closePanels();
+    if (!showShareMenu && editor) copySelection.current = editor.state.selection;
+    setShowShareMenu(!showShareMenu);
+  }
+  async function copyText() {
+    if (!editor || editor.isDestroyed) return;
+    const doc = editor.state.doc;
+    const range = copySelection.current;
+    setShowShareMenu(false);
+    if (range && range.$from.doc !== doc) {
+      setToast({ message: 'Note changed. Select the text again.', type: 'info' });
+      return;
+    }
+    const { from, to } = range && !range.empty ? range : { from: 0, to: doc.content.size };
+    const text = doc.textBetween(from, to, '\n', node => node.type.name === 'hardBreak' ? '\n' : '');
+    if (!text) {
+      setToast({ message: 'No text to copy.', type: 'info' });
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      setToast({ message: 'Text copied', type: 'success' });
+    } catch {
+      setToast({ message: 'Could not copy text. Try again.', type: 'error' });
+    }
+  }
   const [showFind, setShowFind] = useState(false);
   const [findQuery, setFindQuery] = useState('');
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -207,38 +238,7 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
                 <path d="M19 12H5M12 19l-7-7 7-7"/>
               </svg>
             </button>
-            <button
-              onClick={() => {
-                if (editor) {
-                  editor.chain().focus(undefined, { scrollIntoView: false }).undo().run();
-                }
-              }}
-              disabled={editor && !editor.can().undo()}
-              className="p-1 text-text-primary hover:text-text-secondary hover:bg-bg-secondary rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-              title="Undo"
-              aria-label="Undo"
-            >
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M3 7v6h6"/>
-                <path d="M21 17a9 9 0 00-9-9 9 9 0 00-6 2.3L3 13"/>
-              </svg>
-            </button>
-            <button
-              onClick={() => {
-                if (editor) {
-                  editor.chain().focus(undefined, { scrollIntoView: false }).redo().run();
-                }
-              }}
-              disabled={editor && !editor.can().redo()}
-              className="p-1 text-text-primary hover:text-text-secondary hover:bg-bg-secondary rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-              title="Redo"
-              aria-label="Redo"
-            >
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M21 7v6h-6"/>
-                <path d="M3 17a9 9 0 019-9 9 9 0 016 2.3L21 13"/>
-              </svg>
-            </button>
+            {editor && <HistoryActions editor={editor} />}
           </div>
           <div className="flex-1 flex items-center justify-center">
             <SyncStatus status={feedback} />
@@ -333,7 +333,7 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
             </button>
             <div className="relative" >
               <button
-                aria-expanded={showShareMenu} onClick={() => { closePanels(); setShowShareMenu(!showShareMenu); }}
+                aria-expanded={showShareMenu} onMouseDown={e => e.preventDefault()} onClick={toggleShare}
                 className="p-2 text-purple-400 hover:text-purple-300 hover:bg-bg-secondary rounded-lg transition-colors"
                 title="Share Note"
                 aria-label="Share Note"
@@ -358,20 +358,7 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
                       ✕
                     </button>
                   </div>
-            <button
-              onClick={async () => {
-                if (!note) return;
-                      const textToShare = `${note.title || 'Untitled Note'}\n\n${plainText || ''}`;
-                      try {
-                        await navigator.clipboard.writeText(textToShare);
-                        setToast({ message: 'Note copied to clipboard!', type: 'success' });
-                        setShowShareMenu(false);
-                        setTimeout(() => setToast(null), 3000);
-                      } catch (err) {
-                        setToast({ message: 'Failed to copy note. Please try again.', type: 'error' });
-                        setTimeout(() => setToast(null), 3000);
-                      }
-                    }}
+                  <button onClick={copyText}
                     className="w-full text-left px-4 py-2 text-sm text-text-primary hover:bg-bg-primary transition-colors"
                   >
                     📋 Copy to Clipboard
@@ -468,7 +455,7 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
             </button>
               <button
               onClick={handleCreateNote}
-              className="hidden md:flex items-center justify-center w-10 h-10 bg-green-600 hover:bg-green-700 text-white rounded transition-colors font-semibold"
+              className="hidden md:flex items-center justify-center w-10 h-10 bg-green-600 hover:bg-green-700 text-white rounded font-semibold active:bg-[#78e1c4] active:text-black"
               title="Create New Note"
               aria-label="Create New Note"
               >
@@ -587,6 +574,15 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
                 {note.title || 'Untitled Note'}
               </h1>
             </div>
+              <button type="button" disabled={!editor} title="Select All" className="select-body ml-auto shrink-0 text-sm font-medium px-2 rounded-lg"
+                onMouseDown={e => e.preventDefault()}
+                onClick={() => {
+                  if (!editor || editor.isDestroyed) return;
+                  editor.commands.selectAll();
+                  editor.view.focus();
+                }}>
+                Select All
+              </button>
               {note.tabId && note.tabId !== 'staple' && (
                 <button
                   onClick={handleDelete}

@@ -195,10 +195,20 @@ body:not([data-font-size]) {
 :root { --noter-top: env(safe-area-inset-top, 0px); }
 body { padding: var(--noter-top) env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px); }
 [data-bottom-nav] { padding: 0 env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px); }
-.notebook-page { padding-bottom: 64px; }
-[data-nav-buffer] { height: 14px; cursor: default; user-select: none; }
-.nav-destination > span:first-child { font-size: 21px; line-height: 23px; }
-.nav-destination > .nav-more:first-child { font-size: 25px; line-height: 22px; }
+.notebook-page { padding-bottom: 80px; }
+[data-nav-buffer] { height: 17px; cursor: default; }
+[data-bottom-nav] { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+[data-bottom-nav] button { height: 50px; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.nav-add { background: #15803d; }
+.nav-create:is(:active, [data-touching], [data-pressed]) .nav-add {
+  background: #78e1c4;
+  color: #062821;
+  box-shadow: 0 0 0 3px #2eb998;
+}
+.nav-destination:is(:active, [data-touching]) { box-shadow: inset 0 0 0 2px #2eb998; }
+@media (pointer: coarse), (max-width: 767px) {
+  [data-bottom-nav] button { height: 58px; padding-bottom: 3px; }
+}
 .nav-destination[aria-current="page"] {
   background: #78e1c4;
   color: #062821;
@@ -216,7 +226,7 @@ body { padding: var(--noter-top) env(safe-area-inset-right, 0px) 0 env(safe-area
 }
 @media (max-width: 767px) {
   .nav-add { transform: translateX(6px); }
-  .nav-more { transform: translateX(-6px); }
+  .nav-more > * { transform: translateX(-6px); }
 }
 .note-heading h1 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 @media (max-height: 500px) {
@@ -228,7 +238,7 @@ body { padding: var(--noter-top) env(safe-area-inset-right, 0px) 0 env(safe-area
   content: ''; position: absolute; left: 0; right: 0; bottom: 100%;
   height: var(--noter-top); background: var(--bg-primary);
 }
-html { scroll-padding-block: calc(110px + var(--noter-top)) 64px; }
+html { scroll-padding-block: calc(110px + var(--noter-top)) 80px; }
 @media (max-width: 767px) {
   input, textarea, select { font-size: max(16px, 1em); }
   body[data-font-size="small"] .tiptap { font-size: 16px; }
@@ -309,3 +319,70 @@ body:has(.editor-shell) {
 }
 .backup-date:disabled { opacity: 0.55; }
 .backup-date:last-child { border: 0; }
+
+.history-action, .select-body {
+  touch-action: manipulation;
+  color: #78e1c4;
+  -webkit-tap-highlight-color: transparent;
+}
+.select-body { min-height: 36px; }
+.history-action {
+  display: grid;
+  place-items: center;
+  height: 39px;
+  width: clamp(31px, 9.2vw, 40px);
+  border-radius: 10px;
+}
+[data-theme="light"] :is(.history-action,.select-body) { color: #086952; }
+.history-action:disabled { color: var(--text-secondary); opacity: 0.42; }
+.history-action:enabled:active, .select-body:active {
+  box-shadow: inset 0 0 0 2px #2eb998;
+}
+
+.editor-toolbar button {
+  display: grid;
+  place-items: center;
+  flex: 1 0 32px;
+  max-width: 42px;
+  height: 36px;
+  color: var(--text-primary);
+  border-radius: 8px;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.editor-toolbar button[aria-pressed="true"] {
+  background: #78e1c4;
+  color: #062821;
+}
+[data-theme="light"] .editor-toolbar button[aria-pressed="true"] {
+  background: #086952;
+  color: #fff;
+}
+@media (max-width: 339px) {
+  .editor-toolbar { gap: 0; padding-inline: 0; }
+}
+@media (min-width: 340px) and (max-width: 374px) {
+  .editor-toolbar { gap: 1px; padding-inline: 4px; }
+}
+.photo-preview[open] {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  background: black;
+  color: white;
+  border: 0;
+  padding: var(--noter-top) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.photo-preview::backdrop { background: black; }
+.tiptap ::selection { background: #81d4f5; color: #081525; }
+@media (hover: none) {
+  .notebook-header button[aria-expanded="false"]:hover,
+  .notebook-header button[aria-label="Insert Image"]:hover,
+  .notebook-header button[aria-label="Back"]:hover { background: transparent; }
+}

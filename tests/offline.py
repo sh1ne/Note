@@ -202,6 +202,89 @@ def restore_test(a, b, copy):
     print('PASS dated restore, retry, cancel, blocked safety write, recovery copy, purged note, missing photo, newer note in Trash and cross-device update')
 
 
+def photo_viewer(page):
+    picture=page.locator('.tiptap img:not(.ProseMirror-separator)').first
+    preview=page.get_by_role('dialog',name='Photo preview')
+    original=picture.get_attribute('src')
+    # Simulate a finger starting to scroll a picture, then an intentional hold.
+    start={'pointerId':5,'isPrimary':True,'pointerType':'touch','clientX':70,'clientY':200,'button':0}
+    picture.dispatch_event('pointerdown',start)
+    picture.dispatch_event('pointermove',{**start,'clientY':155})
+    page.wait_for_timeout(480)
+    expect(preview).to_have_count(0)
+    picture.dispatch_event('pointerup',start)
+    picture.dispatch_event('pointerdown',start)
+    expect(preview).to_be_visible()
+    picture.dispatch_event('pointerup',start)
+    expect(preview.locator('img')).to_have_attribute('src',original)
+    before=preview.locator('img').bounding_box()
+    preview.get_by_role('button',name='Zoom in',exact=True).click()
+    expect(preview.get_by_role('button',name='Fit',exact=True)).to_be_visible()
+    assert preview.locator('img').bounding_box()['width']>1.9*before['width']
+    preview.get_by_role('button',name='Fit',exact=True).click()
+    preview.get_by_role('button',name='Close photo').click()
+    expect(preview).to_have_count(0)
+    expect(picture).to_have_attribute('src',original)
+    assert not stored(page,'syncQueue')
+    picture.hover()
+    page.mouse.down()
+    try:
+        expect(preview).to_be_visible()
+    finally:
+        page.mouse.up()
+    page.keyboard.press('Escape')
+    expect(preview).to_have_count(0)
+    print('PASS photo hold, drag cancellation, zoom, fit and close without editing')
+
+
+def editing_controls(page):
+    body=page.locator('.tiptap')
+    before=body.inner_text()
+    page.get_by_title('Select All',exact=True).tap()
+    assert page.evaluate('String(getSelection()).trim()')==before
+    undo=page.get_by_title('Undo',exact=True)
+    redo=page.get_by_title('Redo',exact=True)
+    expect(redo).to_be_disabled()
+    btns=[(page.get_by_title(title,exact=True),body.locator(tag)) for title,tag in
+          [('Bold','strong'),('Italic','em'),('Underline','u'),('Strikethrough','s')]]
+    for btn,tag in btns:
+        btn.tap()
+        expect(btn).to_have_attribute('aria-pressed','true')
+        expect(tag).to_have_text(before)
+    for btn,tag in reversed(btns):
+        undo.tap()
+        expect(tag).to_have_count(0)
+        expect(btn).to_have_attribute('aria-pressed','false')
+        expect(redo).to_be_enabled()
+    for btn,tag in btns:
+        redo.tap()
+        expect(tag).to_have_text(before)
+        expect(btn).to_have_attribute('aria-pressed','true')
+    expect(redo).to_be_disabled()
+    for btn,tag in btns:
+        btn.tap()
+        expect(tag).to_have_count(0)
+        expect(btn).to_have_attribute('aria-pressed','false')
+    # A fresh edit after Undo must invalidate the old Redo branch.
+    undo.tap()
+    expect(redo).to_be_enabled()
+    btns[-1][0].tap()
+    expect(redo).to_be_disabled()
+    expect(body).to_have_text(before)
+    page.get_by_title('Select All',exact=True).tap()
+    page.keyboard.press('ArrowLeft')
+    page.keyboard.press('Shift+ArrowRight')
+    page.keyboard.press('Shift+ArrowRight')
+    assert page.evaluate('String(getSelection())')==before[:2]
+    page.get_by_title('Share Note',exact=True).tap()
+    page.get_by_text('Copy to Clipboard',exact=False).tap()
+    page.wait_for_function('s => window.testCopy === s',arg=before[:2])
+    page.get_by_role('button',name='Close',exact=True).click()
+    expect(body).to_have_text(before)
+    synced(page)
+    print('PASS Select All, four independent format states, rapid undo/redo, redo invalidation and selected-only copy')
+
+
 def extended(a,b):
     import base64
     image = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=')
@@ -215,6 +298,7 @@ def extended(a,b):
     photos(a,1)
     synced(a)
     photos(b,1)
+    photo_viewer(b)
     assert b.locator('.tiptap img:not(.ProseMirror-separator)').first.evaluate('e=>e.style.width')=='150px'
     b.reload()
     unlock(b)
@@ -288,7 +372,7 @@ def extended(a,b):
     field.press('Escape')
     a.get_by_title('Share Note').click()
     a.get_by_text('Copy to Clipboard',exact=False).first.click()
-    assert 'Format this line' in a.evaluate('window.testCopy')
+    assert a.evaluate('window.testCopy')=='Format this line\nCheck me'
     a.get_by_title('Share Note').click()
     a.get_by_text('Share via App',exact=False).click()
     assert 'Format this line' in a.evaluate('window.testShare.text')
@@ -454,7 +538,7 @@ def single_active(page,label):
 
 def above_bar(page):
     gap=page.locator('[data-nav-buffer]').bounding_box()
-    assert gap['height']>=12
+    assert gap['height']>=17
     url=page.url
     for offset in (1, 7, gap['height']-1):
         for fraction in (0.08,0.215,0.57,0.93):
@@ -463,8 +547,8 @@ def above_bar(page):
             assert page.url==url
     assert page.locator('nav button').first.evaluate("""b=>{
         const box=b.getBoundingClientRect(), ic=b.firstElementChild.getBoundingClientRect();
-        const more=b.parentElement.lastElementChild, rect=more.getBoundingClientRect(), dots=more.firstElementChild.getBoundingClientRect();
-        return ic.left+ic.width/2-box.left-box.width/2>=5 && rect.right-rect.width/2-dots.left-dots.width/2>=5;
+        const more=b.parentElement.lastElementChild, rect=more.getBoundingClientRect(), dots=more.firstElementChild.getBoundingClientRect(), word=more.lastElementChild.getBoundingClientRect();
+        return ic.left+ic.width/2-box.left-box.width/2>=5 && rect.right-rect.width/2-dots.left-dots.width/2>=5 && rect.right-rect.width/2-word.left-word.width/2>=5;
     }""")
     print('PASS one selected tab, inset icons and non-editing strip')
 
@@ -476,8 +560,9 @@ def mobile_layout(page):
         page.set_viewport_size({'width':width,'height':812})
         boxes = page.locator('nav button').evaluate_all('els=>els.map(el=>el.getBoundingClientRect().toJSON())')
         assert abs(boxes[0]['left']) < 1 and abs(boxes[-1]['right'] - width) < 1
-        assert all(x['height'] >= 44 and abs(x['bottom'] - 812) < 1 for x in boxes)
-        assert page.locator('nav').bounding_box()['height'] == 59
+        assert all(x['height'] >= 58 and abs(x['bottom'] - 812) < 1 for x in boxes)
+        assert page.locator('nav').bounding_box()['height'] == 76
+        assert page.locator('.editor-toolbar').evaluate('el=>el.scrollWidth<=el.clientWidth')
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
     page.set_viewport_size(original)
     initial = page.locator('h1').inner_text()
@@ -485,6 +570,12 @@ def mobile_layout(page):
         tab(page,label)
         single_active(page, label)
     above_bar(page)
+    for label in ['Short','Now','Long','Scratch',initial]:
+        btn=page.locator('nav').get_by_text(label, exact=True).locator('..')
+        box=btn.bounding_box()
+        page.touchscreen.tap(round(box['x']+box['width']/2),round(box['y']+4))
+        single_active(page,label)
+    print('PASS the extended top edges activate the intended tabs')
     top = page.locator('.tiptap').bounding_box()['y']
     for label in ('Share Note','Find'):
         page.get_by_title(label,exact=True).tap()
@@ -541,6 +632,7 @@ def caret_and_keyboard(page):
     page.touchscreen.tap(round(x),round(y))
     page.keyboard.type('X')
     expect(editor).to_have_text('ABCDX1234Z')
+    editing_controls(page)
     # Simulate WebKit panning the visual viewport after focus, without
     # resizing the layout viewport or emitting a second focus event.
     page.evaluate("""() => {
@@ -659,6 +751,7 @@ def webkit_smoke(pw):
             print('PASS WebKit and Chromium sync in both directions with four photos')
         finally:
             desktop.close()
+        photo_viewer(p)
         caret_and_keyboard(p)
         tab(p,'More')
         expect(p.get_by_text('Delete All Notes')).to_have_count(0)
@@ -707,13 +800,32 @@ def run(pw, profile):
         single_active(a,'Short')
         tab(a,'Scratch')
         print('PASS empty note, desktop hover and immediate tab switch with durable upload')
+        synced(a)
+        a.locator('.tiptap').click()
+        a.keyboard.press('Control+End')
+        # Model a receipt consumed by another tab after the edit is undone.
+        # Firestore will not send a new snapshot for an unchanged document.
+        a.evaluate('''() => window.addEventListener('note-synced', e => {
+            document.body.dataset.receiptTest='missed';
+            e.stopImmediatePropagation();
+        }, {once:true, capture:true})''')
+        a.keyboard.type('!')
+        a.keyboard.press('Backspace')
+        expect(a.locator('body')).to_have_attribute('data-receipt-test','missed')
+        synced(a)
+        assert not stored(a,'syncQueue')
+        expect(a.locator('.tiptap')).to_have_text('The last keystroke!')
+        print('PASS missing sync receipt after return to original text')
         sign_in(b)
         expect(b.locator('.tiptap')).to_have_text('The last keystroke!')
         mobile_layout(b)
         replace(b, 'Phone -> desktop')
         expect(a.locator('.tiptap')).to_have_text('Phone -> desktop')
+        expect(a.get_by_title('Undo',exact=True)).to_be_disabled()
         replace(a, 'Desktop -> phone')
         expect(b.locator('.tiptap')).to_have_text('Desktop -> phone')
+        expect(b.get_by_title('Undo',exact=True)).to_be_disabled()
+        expect(b.get_by_title('Redo',exact=True)).to_be_disabled()
         synced(a)
         print('PASS two independent sessions, live in both directions')
         phone.set_offline(True)

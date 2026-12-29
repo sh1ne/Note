@@ -45,6 +45,8 @@ The live site is [Noter](https://noter.ryankrajniak.com/) with [Now](https://not
 - [ ] Verify encrypted records contain no readable notebook name, title, note body or image link.
 - [ ] Verify the Home Screen icon from Safari opens Now in the default notebook, including after changing the default.
 - [ ] Open Now from Safari and the installed app. Time the launch and unlock separately. After idle lock, confirm that AutoFill offers the passphrase and that the email login is still separate.
+- [ ] Hold a photo, zoom, pan and close it. Scroll over the photo and check that it stays closed.
+- [ ] Select All and toggle all four text styles. Undo and redo them individually. Copy two selected words and check the pasted text excludes the title and other words.
 - [ ] Check + and More in portrait and landscape. Confirm only one tab is highlighted, a custom note appears between + and Scratch, and tapping above the buttons leaves the keyboard closed. Dismiss Find and Share by tapping outside each. Tap below text, then tap inside a word. Verify caret position and that the action bar and title stay visible with the keyboard open.
 - [ ] Verify text and pictures on desktop, iPhone Safari and the installed web app. Check a camera photo and a screenshot in both directions.
 - [ ] Edit offline, wait for Saved here · Offline, close the app, reopen and unlock offline. Reconnect with the app open. Check for exactly one updated note.
