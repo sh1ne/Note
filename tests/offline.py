@@ -291,13 +291,13 @@ def editing_controls(page):
     page.keyboard.press('Shift+ArrowRight')
     page.keyboard.press('Shift+ArrowRight')
     assert page.evaluate('String(getSelection())')==before[:2]
-    page.get_by_title('Share Note',exact=True).tap()
-    page.get_by_text('Copy to Clipboard',exact=False).tap()
-    page.wait_for_function('s => window.testCopy === s',arg=before[:2])
-    page.get_by_role('button',name='Close',exact=True).click()
+    page.get_by_title('Send text',exact=True).tap()
+    expect(page.get_by_text('Email selection',exact=True)).to_be_visible()
+    expect(page.get_by_role('button',name='Copy to Long')).to_be_visible()
+    page.get_by_label('Dismiss panel').click(position={'x':5,'y':260})
     expect(body).to_have_text(before)
     synced(page)
-    print('PASS Select All, four independent format states, rapid undo/redo, redo invalidation and selected-only copy')
+    print('PASS Select All, four independent format states, rapid undo/redo, redo invalidation and selected text menu')
 
 
 def extended(a,b):
@@ -385,17 +385,12 @@ def extended(a,b):
     field.fill('format')
     assert a.evaluate('CSS.highlights.get("note-match").size')==1
     field.press('Escape')
-    a.get_by_title('Share Note').click()
-    a.get_by_text('Copy to Clipboard',exact=False).first.click()
-    assert a.evaluate('window.testCopy')=='Format this line\nCheck me'
-    a.get_by_title('Share Note').click()
-    a.get_by_text('Share via App',exact=False).click()
-    assert 'Format this line' in a.evaluate('window.testShare.text')
-    a.get_by_title('Share Note').click()
-    with a.expect_download() as down:
-        a.get_by_text('Export as Text File',exact=False).click()
-    assert 'Format this line' in down.value.path().read_text()
-    print('PASS bold, italic, underline, strikethrough, checklist sync, find and text export')
+    a.get_by_title('Send text').click()
+    for removed in ('Copy to Clipboard','Share via App','Export as Text File'):
+        expect(a.get_by_text(removed,exact=False)).to_have_count(0)
+    expect(a.get_by_text('Unencrypted text only')).to_be_visible()
+    a.keyboard.press('Escape')
+    print('PASS bold, italic, underline, strikethrough, checklist sync, find and minimal send menu')
     tab(a,'All Notes')
     a.get_by_title('Search',exact=True).click()
     a.get_by_placeholder('Search notes...').fill('format this')
@@ -478,7 +473,7 @@ def extended(a,b):
         a.get_by_title('Align '+pos).click()
         expect(a.locator('.tiptap p').first).to_have_css('text-align',pos.lower())
     synced(a)
-    print('PASS list types, undo, redo, alignment and simulated clipboard and native share output')
+    print('PASS list types, undo, redo, alignment and menu dismissal')
     tab(a,'All Notes')
     select=a.get_by_role('button',name='Select All',exact=True)
     expect(select).to_have_css('background-color','rgb(120, 225, 196)')
@@ -603,10 +598,10 @@ def mobile_layout(page):
         single_active(page,label)
     print('PASS the extended top edges activate the intended tabs')
     top = page.locator('.tiptap').bounding_box()['y']
-    for label in ('Share Note','Find'):
+    for label in ('Send text','Find'):
         page.get_by_title(label,exact=True).tap()
         expect(page.get_by_label('Dismiss panel')).to_be_visible()
-        page.touchscreen.tap(130,round(top+25))
+        page.touchscreen.tap(8,round(top+25))
         expect(page.get_by_label('Dismiss panel')).to_have_count(0)
         assert not page.evaluate("document.activeElement.isContentEditable")
         assert abs(page.locator('.tiptap').bounding_box()['y'] - top) < 2
@@ -707,7 +702,7 @@ def caret_and_keyboard(page):
         assert abs(page.locator('h1').bounding_box()['y']-pinned)<1
     print('PASS formatting and title pinned above long notes while scrolling in both directions')
     assert abs(page.locator('h1').bounding_box()['y']-pinned)<1
-    for title in ['Back','Undo','Redo','Share Note','Find']:
+    for title in ['Back','Undo','Redo','Send text','Find']:
         box = page.get_by_title(title,exact=True).bounding_box()
         assert 0 <= box['y'] < 58
     assert page.evaluate("window.scrollY===0")
@@ -1014,8 +1009,215 @@ def run(pw, profile):
         browser.close()
 
 
+def new_lines(p, values):
+    p.bring_to_front()
+    p.locator('.tiptap').focus()
+    p.get_by_title('Select All',exact=True).tap()
+    p.keyboard.press('Backspace')
+    for i,line in enumerate(values):
+        if i: p.keyboard.press('Enter')
+        p.keyboard.insert_text(line)
+    expect(p.locator('.tiptap > p')).to_have_text(values)
+    synced(p)
+
+
+def line_gestures(p, browser):
+    lines=['First task', 'Read the book', 'Clean up']
+    new_lines(p,lines)
+    rows=p.locator('.tiptap > p')
+    handles=p.locator('[data-line-pos]')
+    expect(handles).to_have_count(3)
+    def center(item):
+        box=item.bounding_box()
+        return (round(box['x']+box['width']/2), round(box['y']+box['height']/2))
+    def drag(start, stop, cancel=False):
+        x,y=start
+        if browser=='chromium':
+            session=p.context.new_cdp_session(p)
+            def touch(kind,x=0,y=0):
+                session.send('Input.dispatchTouchEvent',{'type':kind, 'touchPoints':
+                    [] if kind in ['touchEnd','touchCancel'] else [{'x':x,'y':y}]})
+            touch('touchStart',x,y)
+            for i in range(1,7):
+                touch('touchMove',round(x+(stop[0]-x)*i/6),round(y+(stop[1]-y)*i/6))
+            touch('touchCancel' if cancel else 'touchEnd')
+            session.detach()
+        else:
+            p.mouse.move(x,y)
+            p.mouse.down()
+            p.mouse.move(*stop,steps=6)
+            p.mouse.up()
+    x,y=center(handles.first)
+    _,last=center(handles.last)
+    drag((x,y),(x,last+9))
+    expect(rows).to_have_text(lines[1:]+lines[:1])
+    p.get_by_title('Undo',exact=True).tap()
+    expect(rows).to_have_text(lines)
+    p.get_by_title('Redo',exact=True).tap()
+    expect(rows).to_have_text(lines[1:]+lines[:1])
+    drag((x,last),(x,y-8))
+    expect(rows).to_have_text(lines)
+    print('PASS',browser,'ordinary Enter lines, drag in both directions and undo/redo')
+    if browser=='chromium':
+        x,y=center(rows.nth(1))
+        drag((x,y),(x-44,y))
+        expect(rows).to_have_text(lines)
+        drag((x,y),(x-115,y),True)
+        expect(rows).to_have_text(lines)
+        drag((x,y),(x-115,y))
+        expect(rows).to_have_text([lines[0],lines[2]])
+        p.get_by_title('Undo',exact=True).tap()
+        expect(rows).to_have_text(lines)
+        print('PASS short swipe, cancelled swipe, complete with left swipe and Undo')
+    p.get_by_title('Select All',exact=True).tap()
+    p.get_by_title('Task List',exact=True).tap()
+    items=p.locator('.tiptap li')
+    expect(items).to_have_count(3)
+    items.first.locator('input').check()
+    expect(items.first.locator('input')).to_be_checked()
+    x,y=center(handles.first)
+    _,last=center(handles.last)
+    drag((x,y),(x,last+10))
+    expect(items).to_have_text(lines[1:]+lines[:1])
+    expect(items.last.locator('input')).to_be_checked()
+    synced(p)
+    p.get_by_title('Select All',exact=True).tap()
+    p.get_by_title('Task List',exact=True).tap()
+    expect(items).to_have_count(0)
+    print('PASS',browser,'dragging a checked task preserves its checkbox')
+
+
+def select_word(p, index, count):
+    p.bring_to_front()
+    p.locator('.tiptap').focus()
+    # Make an actual DOM range, even when the selected phrase spans marks.
+    # This models adjusting native selection handles on a touch device.
+    p.locator('.tiptap > p').first.evaluate("""(el, indices) => {
+      const point = offset => {
+        const nodes = document.createTreeWalker(el,NodeFilter.SHOW_TEXT);
+        while (nodes.nextNode()) {
+          const node=nodes.currentNode;
+          if (offset<=node.length) return [node, offset];
+          offset-=node.length;
+        }
+        throw Error('invalid selection');
+      };
+      const range=document.createRange();
+      range.setStart(...point(indices[0]));
+      range.setEnd(...point(indices[1]));
+      const sel=getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+    }""",[index,index+count])
+    p.wait_for_function("len=>getSelection().toString().length===len",arg=count)
+
+
+def send_and_merge(pw, setup=False):
+    browser=pw.chromium.launch(executable_path=os.environ['TEST_BROWSER'])
+    phone=browser.new_context(viewport={'width':390,'height':844}, is_mobile=True, has_touch=True)
+    p=page_for(phone)
+    q=page_for(browser.new_context(viewport={'width':390,'height':844}, is_mobile=True, has_touch=True))
+    try:
+        sign_in(p,signup=setup)
+        synced(p)
+        line_gestures(p,'chromium')
+        sign_in(q)
+        synced(q)
+        new_lines(p,['Blue ocean','green grass','red bike'])
+        expect(q.locator('.tiptap > p')).to_have_count(3)
+        phone.set_offline(True)
+        select_word(p,0,4)
+        p.keyboard.insert_text('Deep')
+        expect(p.get_by_role('status').first).to_have_text('Saved here · Offline')
+        p.get_by_title('Select All',exact=True).tap()
+        p.get_by_title('Send text').tap()
+        expect(p.get_by_role('button',name='Cut to Short')).to_be_disabled()
+        p.get_by_label('Dismiss panel').click(position={'x':5,'y':260})
+        q.get_by_title('Select All',exact=True).tap()
+        q.keyboard.press('ArrowRight')
+        q.keyboard.insert_text(' ride')
+        synced(q)
+        phone.set_offline(False)
+        for page in [q,p]:
+            expect(page.locator('.tiptap > p')).to_have_text(['Deep ocean','green grass','red bike ride'])
+            synced(page)
+            expect(page.get_by_text('Edited on two devices.',exact=False)).to_have_count(0)
+        print('PASS independent edits on two devices merged and offline Cut disabled')
+        tab(q,'Short')
+        new_lines(q,['Keep this'])
+        select_word(p,0,4)
+        assert p.evaluate('String(getSelection())')=='Deep'
+        p.get_by_title('Bold',exact=True).tap()
+        synced(p)
+        p.get_by_title('Send text').tap()
+        p.get_by_role('button',name='Copy to Short').tap()
+        expect(q.locator('.tiptap > p')).to_have_text(['Keep this','Deep'])
+        expect(q.locator('.tiptap strong')).to_have_text('Deep')
+        expect(p.locator('.tiptap strong')).to_have_text('Deep')
+        expect(p.get_by_text('Copied to Short',exact=True)).to_be_visible()
+        select_word(p,5,5)
+        assert p.evaluate('String(getSelection())')=='ocean'
+        p.get_by_title('Send text').tap()
+        p.get_by_role('button',name='Cut to Short').tap()
+        expect(q.locator('.tiptap > p')).to_have_text(['Keep this','Deep','ocean'])
+        expect(p.locator('.tiptap > p')).to_have_text(['Deep','green grass','red bike ride'])
+        synced(p)
+        tab(q,'Long')
+        new_lines(q,['Another task'])
+        p.get_by_title('Select All',exact=True).tap()
+        p.get_by_title('Send text').tap()
+        p.get_by_role('button',name='Cut to Long').tap()
+        expect(q.locator('.tiptap > p')).to_have_text(['Another task','Deep','green grass','red bike ride'])
+        expect(p.locator('.tiptap')).to_have_text('')
+        synced(p)
+        print('PASS formatted copy, partial cut, whole note cut and destination append across devices')
+        if os.environ.get('NOTER_TEST_WEBKIT'):
+            wk=pw.webkit.launch()
+            try:
+                mobile=page_for(wk.new_context(viewport={'width':390,'height':844},is_mobile=True,has_touch=True))
+                sign_in(mobile)
+                line_gestures(mobile,'webkit')
+                new_lines(mobile,['Read mail','Call back'])
+                select_word(mobile,0,9)
+                assert mobile.evaluate('String(getSelection())')=='Read mail'
+                mobile.get_by_title('Send text').tap()
+                mobile.get_by_role('button',name='Cut to Long').tap()
+                expect(mobile.locator('.tiptap > p')).to_have_text(['Call back'])
+                expect(q.locator('.tiptap > p').last).to_have_text('Read mail')
+                print('PASS WebKit cut removes one full line without a leftover blank')
+            finally:
+                wk.close()
+        # In a disposable emulator only, remove every server-side note. A
+        # verified empty query must never hide the last usable device copy.
+        new_lines(p,['Keep the offline original'])
+        before=stored(p,'notes')
+        assert before
+        endpoint='http://127.0.0.1:8080/v1/projects/demo-note/databases/(default)/documents/noterNotes'
+        owner={'Authorization':'Bearer owner'}
+        docs=p.request.get(endpoint+'?pageSize=500',headers=owner).json()['documents']
+        deleted=p.request.post(endpoint.split('/noterNotes')[0]+':commit',headers=owner,
+            data={'writes':[{'delete':d['name']} for d in docs]})
+        assert deleted.ok
+        expect(p.get_by_text('Firebase returned an incomplete notebook.',exact=False)).to_be_visible()
+        expect(p.locator('.tiptap')).to_have_text('Keep the offline original')
+        assert sorted((n['id'],n.get('deletedAt') is None) for n in stored(p,'notes'))==sorted((n['id'],n.get('deletedAt') is None) for n in before)
+        phone.set_offline(True)
+        p.reload()
+        unlock(p)
+        expect(p.locator('.tiptap')).to_have_text('Keep the offline original')
+        print('PASS completely empty Firebase response preserves the offline notebook across reload')
+        assert not errors, errors
+    except Exception:
+        for page in [p,q]:
+            print(page.url,page.locator('body').inner_text()[:340],errors[:3])
+        raise
+    finally:
+        browser.close()
+
+
 if __name__ == '__main__':
     with sync_playwright() as playwright, TemporaryDirectory() as folder:
         run(playwright, folder)
         if os.environ.get("NOTER_TEST_WEBKIT"):
             webkit_smoke(playwright)
+        send_and_merge(playwright)

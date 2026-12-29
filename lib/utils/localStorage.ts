@@ -1,5 +1,6 @@
 import { openDB, type DBSchema } from 'idb';
 import type { Note, Notebook } from '../types';
+import { stapleNames } from '../types';
 import { current, seal, unseal, openNote, sealNote, type SealedNote } from '../vault';
 
 export type Base = Pick<Note, 'content' | 'title'>;
@@ -95,7 +96,9 @@ export async function acknowledge(item: Pending, saved: Note, conflict: boolean)
   const latest = readQueue(entry);
   if (latest.changeId !== item.changeId) {
     if (!conflict && (matches(latest.base, item.base ?? body(saved)) || (latest.create && item.create))) {
-      await queue.put({ ...entry, base: seal('base:' + item.noteId, body(saved)), create: false });
+      // A newer keystroke was based on the submitted draft. If the server
+      // merged other lines, those changes still need to reach this draft.
+      await queue.put({ ...entry, base: seal('base:' + item.noteId, body(item.data)), create: false });
     }
     await tx.done;
     return;
@@ -124,7 +127,18 @@ export async function acknowledge(item: Pending, saved: Note, conflict: boolean)
   return { copy };
 }
 
+export class IncompleteNotebook extends Error {}
 export async function cacheRemote(remote: Note[], userId: string, notebookId: string, wholeBook: boolean) {
+  // These sections cannot be removed by the user. Never interpret an empty
+  // or structurally incomplete server response as a mass deletion.
+  if (wholeBook) {
+    const required = new Set(stapleNames);
+    for (const note of remote) {
+      if (note.userId !== userId || note.notebookId !== notebookId || note.deletedAt ||
+          (note.tabId === 'staple' && !required.delete(note.title))) throw new IncompleteNotebook();
+    }
+    if (required.size) throw new IncompleteNotebook();
+  }
   const tx = (await getDB()).transaction(['notes', 'syncQueue'], 'readwrite');
   const notes = tx.objectStore('notes');
   const pendingIds = new Set(await tx.objectStore('syncQueue').getAllKeys());

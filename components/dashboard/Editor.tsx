@@ -18,6 +18,9 @@ import { useNote } from '@/hooks/useNote';
 import { useTabs } from '@/hooks/useTabs';
 import { useTabNavigation } from '@/hooks/useTabNavigation';
 import { findNoteTab, newNote, notePath } from '@/lib/utils/noteHelpers';
+import { transfer } from '@/lib/firebase/transfer';
+import { syncNow } from '@/lib/firebase/noteSync';
+import { selectedText } from '@/components/editor/selectedText';
 import { createSlug } from '@/lib/utils/slug';
 
 // Search must never add formatting to the document or remove real highlights.
@@ -62,40 +65,66 @@ export default function EditorPage() {
 
 function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug: string}) {
   const { user } = useAuth();
-  const { notebookId, fresh, moveToTrash } = useBook();
+  const { notebookId, notes, fresh, moveToTrash } = useBook();
   const { note, status, setEditor, saveNote, handleContentChange, handleTitleChange, retry } = useNote(initialNote, fresh);
   const content = note.content;
-  const plainText = note.contentPlain;
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [titleValue, setTitleValue] = useState(note.title);
   const [editor, setEditorState] = useState<TextEditor | null>(null);
-  const copySelection = useRef<Selection | null>(null);
+  const selection = useRef<Selection | null>(null);
+  const [sending, setSending] = useState(false);
+  const sendingRef = useRef(false);
+  const destinations = [['Now','Now'], ['Short-Term','Short'], ['Long-term','Long']]
+    .flatMap(([name, label]) => {
+      const target = notes.find(n => n.tabId === 'staple' && n.title === name && n.id !== note.id);
+      return target ? [{target, label}] : [];
+    });
+
   function toggleShare() {
     closePanels();
-    if (!showShareMenu && editor) copySelection.current = editor.state.selection;
+    selection.current = editor?.state.selection ?? null;
     setShowShareMenu(!showShareMenu);
   }
-  async function copyText() {
-    if (!editor || editor.isDestroyed) return;
-    const doc = editor.state.doc;
-    const range = copySelection.current;
-    setShowShareMenu(false);
-    if (range && range.$from.doc !== doc) {
-      setToast({ message: 'Note changed. Select the text again.', type: 'info' });
-      return;
-    }
-    const { from, to } = range && !range.empty ? range : { from: 0, to: doc.content.size };
-    const text = doc.textBetween(from, to, '\n', node => node.type.name === 'hardBreak' ? '\n' : '');
-    if (!text) {
-      setToast({ message: 'No text to copy.', type: 'info' });
-      return;
-    }
+
+  async function send(target: Note, label: string, cut: boolean) {
+    const range = selection.current;
+    if (!editor || !range || sendingRef.current) return;
+    closePanels();
+    const current = () => !editor.isDestroyed && range.$from.doc === editor.state.doc;
+    sendingRef.current = true;
+    setSending(true);
     try {
-      await navigator.clipboard.writeText(text);
-      setToast({ message: 'Text copied', type: 'success' });
+      const data = selectedText(editor, range, cut);
+      if (!data || !await saveNote()) {
+        setToast({message:'Select the text again after saving.', type:'info'});
+        return;
+      }
+      await syncNow();
+      await transfer(note, target, data.part, data.remainder, current);
+      setToast({message:(cut ? 'Moved to ' : 'Copied to ') + label, type:'success'});
     } catch {
-      setToast({ message: 'Could not copy text. Try again.', type: 'error' });
+      setToast({message:'Could not confirm. Check both notes before retrying.', type:'error'});
+    } finally {
+      sendingRef.current = false;
+      setSending(false);
     }
+  }
+
+  function emailText() {
+    const range = selection.current;
+    closePanels();
+    if (!editor || editor.isDestroyed || !range || range.$from.doc !== editor.state.doc) {
+      setToast({message:'The note changed. Select the text again.', type:'info'});
+      return;
+    }
+    const subject = range.empty ? note.title : '';
+    const text = range.empty ? note.contentPlain : range.$from.doc.textBetween(range.from, range.to, '\n',
+      node => node.type.name === 'hardBreak' ? '\n' : '');
+    if (!text.trim()) {
+      setToast({message:'Select text to email.',type:'info'});
+      return;
+    }
+    window.location.href = 'mailto:?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(text);
   }
   const [showFind, setShowFind] = useState(false);
   const [findQuery, setFindQuery] = useState('');
@@ -205,7 +234,7 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
 
   if (isDeleting) return <LoadingSpinner message="Moving to Trash…" />;
 
-  const feedback = status === 'Not saved' ? status :
+  const feedback = sending ? 'Saving…' : status === 'Not saved' ? status :
     isEditingTitle && titleValue !== note.title ? 'Editing title' :
     status === 'Saving' ? 'Saving…' :
     uploads > 0 ? (isOnline ? 'Saving photo…' : 'Photo pending') :
@@ -215,7 +244,7 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
     status === 'Synced' && fresh ? 'Synced: Firebase' : 'Checking';
 
   return (
-    <div className="editor-shell bg-bg-primary text-text-primary">
+    <div className="editor-shell bg-bg-primary text-text-primary" inert={sending} aria-busy={sending}>
       {status === 'Not saved' ? (
         <div role="alert" className="p-3 bg-red-900 text-white">
           Unable to save. Keep this tab open and copy your text.
@@ -335,8 +364,8 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
               <button
                 aria-expanded={showShareMenu} onMouseDown={e => e.preventDefault()} onClick={toggleShare}
                 className="p-2 text-purple-400 hover:text-purple-300 hover:bg-bg-secondary rounded-lg transition-colors"
-                title="Share Note"
-                aria-label="Share Note"
+                title="Send text"
+                aria-label="Send text"
               >
                 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
                   <circle cx="18" cy="5" r="3"/>
@@ -347,93 +376,33 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
                 </svg>
               </button>
               {showShareMenu && (
-                <div className="absolute right-0 top-full mt-2 bg-bg-secondary border border-bg-primary rounded-lg shadow-lg z-50 min-w-[200px]">
-                  <div className="flex items-center justify-between px-4 py-2 border-b border-bg-primary">
-                    <span className="text-xs font-semibold text-text-primary">Share unencrypted text</span>
-                    <button
-                      onClick={() => setShowShareMenu(false)}
-                      className="text-text-secondary hover:text-text-primary transition-colors"
-                      aria-label="Close menu"
-                    >
-                      ✕
-                    </button>
-                  </div>
-                  <button onClick={copyText}
-                    className="w-full text-left px-4 py-2 text-sm text-text-primary hover:bg-bg-primary transition-colors"
-                  >
-                    📋 Copy to Clipboard
-                  </button>
-                  <button
-                    onClick={async (e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      if (!note) return;
-                      setShowShareMenu(false);
-
-                const textToShare = `${note.title || 'Untitled Note'}\n\n${plainText || ''}`;
-                      const mailtoLink = `mailto:?subject=${encodeURIComponent(note.title || 'Untitled Note')}&body=${encodeURIComponent(textToShare)}`;
-
-                      // Never copy private text as a side effect of opening an email draft.
-                      window.location.href = mailtoLink;
-                      setToast({message:'If no mail app opens, choose Copy to Clipboard.',type:'info'});
-                    }}
-                    className="w-full text-left px-4 py-2 text-sm text-text-primary hover:bg-bg-primary transition-colors"
-                  >
-                    📧 Share via Email
-                  </button>
-                  {navigator.share && (
-                    <button
-                      onClick={async () => {
-                        if (!note) return;
-                        // Close menu immediately so user doesn't see it while native dialog is open
-                        setShowShareMenu(false);
-                        try {
-                          // Check if share is actually available
-                          if (!navigator.share) {
-                            setToast({ message: 'Share not available on this device', type: 'error' });
-                            setTimeout(() => setToast(null), 3000);
-                            return;
-                          }
-
-                    await navigator.share({
-                      title: note.title || 'Untitled Note',
-                      text: plainText || '',
-                    });
-                          setToast({ message: 'Shared successfully!', type: 'success' });
-                          setTimeout(() => setToast(null), 2000);
-                  } catch (err: any) {
-                    if (err.name === 'AbortError') {
-                            // User cancelled native share dialog - no action needed, menu already closed
-                            // The native dialog has its own close/cancel button
-                          } else {
-                            setToast({message:'Sharing was unavailable. Choose Copy to Clipboard if needed.',type:'error'});
-                          }
-                }
-              }}
-                      className="w-full text-left px-4 py-2 text-sm text-text-primary hover:bg-bg-primary transition-colors"
-                    >
-                      📤 Share via App
-            </button>
-                  )}
-                  <button
-                    onClick={async () => {
-                      if (!note) return;
-                      // Export as plain text file
-                      const textToShare = `${note.title || 'Untitled Note'}\n\n${plainText || ''}`;
-                      const blob = new Blob([textToShare], { type: 'text/plain' });
-                      const url = URL.createObjectURL(blob);
-                      const a = document.createElement('a');
-                      a.href = url;
-                      a.download = 'Noter-export.txt';
-                      document.body.appendChild(a);
-                      a.click();
-                      document.body.removeChild(a);
-                      URL.revokeObjectURL(url);
-                      setShowShareMenu(false);
-                    }}
-                    className="w-full text-left px-4 py-2 text-sm text-text-primary hover:bg-bg-primary transition-colors"
-                  >
-                    💾 Export as Text File
+                <div className="send-menu absolute right-0 top-full mt-2 bg-bg-secondary rounded-xl p-3 shadow-lg z-50"
+                  onMouseDown={e => e.preventDefault()}>
+                  {selection.current && !selection.current.empty ? (
+                    <>
+                      {['Copy','Cut'].map(action => (
+                        <div key={action} className="mb-3">
+                          <div className="text-sm font-semibold mb-1">{action} to</div>
+                          <div className="flex gap-2">
+                            {destinations.map(({target,label}) => (
+                              <button type="button" key={target.id}
+                                aria-label={action + ' to ' + label}
+                                disabled={!isOnline || !fresh || !!uploads || sending}
+                                className="flex-1 min-h-11 rounded-lg bg-bg-primary font-medium text-sm disabled:opacity-50"
+                                onClick={() => send(target,label,action === 'Cut')}>
+                                {label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                      {(!isOnline || !fresh) && <p className="text-sm mb-2">Connect and sync to send text.</p>}
+                    </>
+                  ) : <p className="text-sm text-text-secondary pb-3">Select text to copy or cut it to another list.</p>}
+                  <button type="button" onClick={emailText}
+                    className="flex flex-col items-start justify-center w-full min-h-12 pt-2 border-t border-bg-primary">
+                    <span className="text-sm font-medium">{selection.current?.empty ? 'Email note' : 'Email selection'}</span>
+                    <span className="text-xs text-text-secondary">Unencrypted text only</span>
                   </button>
                 </div>
               )}

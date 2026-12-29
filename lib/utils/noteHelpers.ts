@@ -3,7 +3,7 @@ import { createSlug } from './slug';
 import { writeDraft, getAllNotesLocally } from './localStorage';
 import { navigate } from '@/lib/navigation';
 
-export const stapleNames = ['Scratch', 'Now', 'Short-Term', 'Long-term'];
+export { stapleNames } from '../types';
 export function findNoteTab(note: Note, tabs: Tab[]) {
   return note.tabId === 'staple'
     ? tabs.find(t => t.name === note.title && t.isStaple)

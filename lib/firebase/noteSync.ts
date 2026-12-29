@@ -7,6 +7,7 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
+import { mergeChanges } from './merge';
 import { db, auth } from './config';
 import { openNote, sealNote, unlocked, type SealedNote } from '../vault';
 import { Note } from '@/lib/types';
@@ -64,18 +65,22 @@ async function upload(item: Pending & { data: Note }) {
       deletedAt: data.deletedAt?.toDate() ?? null,
     } as SealedNote);
     if (!remote.deletedAt && matches(remote, note)) return { saved: remote, conflict: false };
-    if (remote.deletedAt || !matches(item.base, remote)) return { saved: remote, conflict: true };
+    const merged = matches(item.base, remote) ? note : mergeChanges(item.base, note, remote);
+    if (remote.deletedAt || !merged) return { saved: remote, conflict: true };
+    if (matches(merged, remote)) return { saved: remote, conflict: false };
     const updates = {
-      title: note.title,
-      content: note.content,
-      contentPlain: note.contentPlain,
-      images: note.images,
+      title: merged.title,
+      content: merged.content,
+      contentPlain: merged.contentPlain,
+      images: merged.images,
       updatedAt: note.updatedAt,
       changeId: item.changeId!,
       revision: (remote.revision || 0) + 1,
     };
     assertOwner(uid);
-    transaction.set(ref, sealNote({ ...remote, ...updates }));
+    const encrypted = sealNote({ ...remote, ...updates });
+    if (encrypted.box.length > 980000) return { saved: remote, conflict: true };
+    transaction.set(ref, encrypted);
     return { saved: { ...remote, ...updates }, conflict: false };
   });
 }

@@ -1,3 +1,5 @@
+export const stapleNames = ['Scratch', 'Now', 'Short-Term', 'Long-term'];
+
 export interface User {
   id: string;
   email: string;

@@ -13,7 +13,9 @@ A personal notebook for iPhone and desktop with offline edits, checklists, photo
 
 ## Editing
 
-- **Select All** beside the title selects the note body. **Share → Copy to Clipboard** copies selected text or the entire body if there is no selection. The title is excluded.
+- **Select All** beside the title selects the note body. Select a passage and open the purple **Send text** menu. **Copy to** leaves it in place. **Cut to** moves it. Choose Now, Short or Long within this notebook. Transfers require a connection. Cut updates both notes in a single transaction. If the outcome is uncertain, check both notes before retrying.
+- Press Enter as usual. Drag the dots on the right of a paragraph to change its position. Bullets, numbered items and checkboxes can be reordered within their own list. A wrapped paragraph moves as one line.
+- Swipe left across a text line to remove it, then tap **Undo** to put it back. Short or diagonal movements, photo lines and active text selections are excluded.
 - Mint arrows are available. Each formatting command gets a separate undo step. Opening a different note, reloading, or receiving a replacement from another device starts a fresh edit history.
 - Hold a photo to enlarge it. Tap the photo to switch between fit and 2×, drag to pan, and use **×** or **Escape** to close.
 - Each phone navigation target is 58 pixels tall. The 17-pixel strip above the targets ignores taps. The plus sign flashes mint when pressed, and the new note takes the active tab.
@@ -31,9 +33,9 @@ A personal notebook for iPhone and desktop with offline edits, checklists, photo
 - The Pages endpoint checks the Firebase ID token against the owner-only Firestore key and confirms that a protected test path is denied. It stores encrypted exports and version metadata in the dedicated KV namespace. If Firebase is unavailable, the Cloudflare account owner can export a value from **Workers KV → noter-backups → KV Pairs** under `v1/<uid>/` as a JSON file and use the offline reader. Keep the viewer and passphrase separately available.
 - Tap below the last line to append, or tap within text to place the cursor. The title and formatting row stay with the top controls while the text scrolls. The thin strip directly above the navigation buttons ignores taps.
 - Moving a custom note to Trash syncs to other devices. All Notes confirms the count after Firebase accepts the change. **More → Trash** offers Restore, permanent deletion of one note, and **Empty Trash** for this notebook. Review the count before confirming. Emptying Trash permanently removes those note records. Independently stored picture data and prior backup files are separate. If another device changes the selection, reopen Trash to check what remains.
-- When devices edit independently, check **All Notes** for a conflict copy and compare both versions. Initial sign-in, adding pictures, deletions and notebook administration require a connection. Opened pictures are cached when space permits.
+- Noter combines separate edits to distinct plain paragraphs when it can identify a common original. If changes overlap or the structure is ambiguous, it keeps a conflict copy in **All Notes**. If a server response is missing any permanent section, Noter retains the device cache and warns you. Keep app data intact and retry when your connection returns. Initial sign-in, adding pictures, deletions and notebook administration require a connection. Opened pictures are cached when space permits.
 - Offline **Download Backup** and **Download available data only** after a backup error are emergency options. These files include available notes, pending local edits and available pictures. They may be incomplete. Save the [offline backup viewer](https://noter.ryankrajniak.com/recover) separately to open exported JSON files without Firebase. The viewer is read-only.
-- Ordinary copy, email, system sharing and text-file export expose the selected plain text to the chosen destination. Treat these as separate from encrypted backups.
+- Email opens an unencrypted draft for the selected text. With no selection it uses the note title and text. Anyone with access to the resulting email can read it.
 
 ## Privacy boundaries
 

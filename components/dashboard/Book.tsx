@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect, useState, useRef } from 'react';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { auth, db } from '@/lib/firebase/config';
 import { getNotebookBySlug, readNote } from '@/lib/firebase/firestore';
-import { cacheRemote, getAllNotesLocally, getNotebookBySlugLocally } from '@/lib/utils/localStorage';
+import { cacheRemote, getAllNotesLocally, getNotebookBySlugLocally, IncompleteNotebook } from '@/lib/utils/localStorage';
 import { useAutomaticBackup } from '@/lib/firebase/automaticBackup';
 import { changeTrash } from '@/lib/firebase/trash';
 import { Note } from '@/lib/types';
@@ -50,8 +50,12 @@ export default function Book({ uid, slug, children }: {
         n.notebookId === notebookId && !n.deletedAt && (!knownIds || knownIds.has(n.id)));
       if (alive && ticket === epoch && (notes.length || !navigator.onLine || fresh)) setBook({notebookId, notes, fresh});
     }
-    function failed() {
-      if (alive) setError('Unable to refresh this notebook. Check your connection and sign-in.');
+    function failed(cause: unknown) {
+      if (!alive) return;
+      unverified();
+      setError(cause instanceof IncompleteNotebook
+        ? 'Firebase returned an incomplete notebook. Local data kept. Do not clear app data.'
+        : 'Unable to refresh this notebook. Check your connection and sign-in.');
     }
     async function start() {
       const ticket = ++epoch;
@@ -89,7 +93,7 @@ export default function Book({ uid, slug, children }: {
           fresh = true;
           setBook({ notebookId: notebook.id, notes, fresh });
           setError('');
-        }).catch(failed);
+        }).catch(e => { if (ticket === epoch && serial === sequence) failed(e); });
       }, failed);
     }
     function connect() { void start().catch(failed); }
@@ -173,7 +177,7 @@ export default function Book({ uid, slug, children }: {
       Edited on two devices. Your edits are in All Notes as “{conflict}”.
       <button className="ml-3 underline" onClick={() => setConflict('')}>Dismiss</button>
     </div>}
-    {error && <button onClick={retry} className="p-2 text-amber-400">{error} Retry</button>}
+    {error && <button onClick={retry} className="shrink-0 p-2 text-sm bg-amber-100 text-amber-950">{error} Retry</button>}
     {children}
     </div>
   </BookContext.Provider>;

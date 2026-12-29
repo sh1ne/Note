@@ -2,8 +2,10 @@
 
 import { revealCaret, useEditorViewport, useTextTap } from './viewport';
 import { useEditor, EditorContent, useEditorState, type Editor } from '@tiptap/react';
+import { AllSelection, Selection } from '@tiptap/pm/state';
 import { closeHistory } from '@tiptap/pm/history';
 import PhotoViewer from './PhotoViewer';
+import LineControls from './LineControls';
 import { useEffect } from 'react';
 import StarterKit from '@tiptap/starter-kit';
 import TextAlign from '@tiptap/extension-text-align';
@@ -141,6 +143,7 @@ export default function RichTextEditor({
       <div className="editor-scroll">
         <div className="writing-surface p-4">
           <EditorContent editor={editor} />
+          <LineControls editor={editor} />
         </div>
       </div>
       <style jsx global>{`
@@ -266,7 +269,15 @@ function EditorToolbar({ editor }: { editor: Editor }) {
       {tools.map(([label, name, command, icon], index) => (
         <button key={name} type="button" title={label} aria-label={label} aria-pressed={pressed[index]}
           onClick={() => {
-            step()[command]().run();
+            const action = step();
+            const { doc, selection } = editor.state;
+            // A document-wide selection starts outside the list. Use the
+            // actual item range when toggling a whole list back to plain lines.
+            if (selection instanceof AllSelection && doc.childCount === 1 && doc.firstChild?.type.name === name &&
+                ['bulletList', 'orderedList', 'taskList'].includes(name)) {
+              action.setTextSelection({ from: Selection.atStart(doc).from, to: Selection.atEnd(doc).to });
+            }
+            action[command]().run();
             editor.view.focus();
           }}>
           {icon}

@@ -2,7 +2,7 @@
 
 import { useEditorState, type Editor } from '@tiptap/react';
 import { undo, redo, undoDepth, redoDepth } from '@tiptap/pm/history';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 export default function HistoryActions({ editor }: { editor: Editor }) {
   const available = useEditorState({
@@ -13,10 +13,39 @@ export default function HistoryActions({ editor }: { editor: Editor }) {
     }),
   });
   const [result, announce] = useState('');
+  const controls = useRef<(HTMLButtonElement | null)[]>([]);
+  useEffect(() => {
+    // Mobile browsers sometimes suppress the synthetic click directly after
+    // a drag. Handle only stationary taps and prevent a second activation.
+    let start: Touch | undefined;
+    const down = (e: TouchEvent) => { start = e.touches.length === 1 ? e.touches[0] : undefined; };
+    const end = (e: TouchEvent) => {
+      const point = start;
+      start = undefined;
+      const finish = e.changedTouches[0];
+      if (!point || !e.cancelable || e.defaultPrevented || e.touches.length ||
+          finish.identifier !== point.identifier) return;
+      e.preventDefault();
+      if (Math.hypot(finish.clientX - point.clientX, finish.clientY - point.clientY) < 12)
+        (e.currentTarget as HTMLButtonElement).click();
+    };
+    const buttons = controls.current.slice();
+    for (const button of buttons) {
+      button?.addEventListener('touchstart', down, { passive: true });
+      button?.addEventListener('touchend', end, { passive: false });
+    }
+    return () => {
+      for (const button of buttons) {
+        button?.removeEventListener('touchstart', down);
+        button?.removeEventListener('touchend', end);
+      }
+    };
+  }, []);
   return (
     <>
-      {(['Undo', 'Redo'] as const).map((action) => (
+      {(['Undo', 'Redo'] as const).map((action, i) => (
         <button
+          ref={el => { controls.current[i] = el; }}
           key={action}
           type="button"
           title={action}
