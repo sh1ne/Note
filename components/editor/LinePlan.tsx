@@ -68,6 +68,12 @@ export function duration(value: number) {
   if (value < 60) return value + 'm';
   return Math.floor(value / 60) + 'h' + (value % 60 ? ' ' + value % 60 + 'm' : '');
 }
+// Match the first-line spacer to the visible time in the current font.
+// All selectors and labels come from the fixed slider stops, never note content.
+export const estimateStyles = estimates.slice(1).map(n =>
+  `.tiptap [data-minutes="${n}"]::before{content:"${duration(n)}"}`
+).join('');
+
 export type PlanTarget = { doc: Node; pos: number; group: number; node: Node };
 function canSort(node: Node) {
   return node.type.name === 'paragraph' && !!node.textContent.trim() &&
@@ -123,16 +129,20 @@ export default function LinePlan({ editor, row, close }: { editor: Editor; row: 
     el.showModal();
     return () => el.close();
   }, []);
+  function save() {
+    close();
+    apply(editor, row, priority, minutes);
+  }
   return (
     <dialog ref={dialog} className="task-plan" aria-label="Line details"
       onCancel={close}
       onPointerDown={e => { outside.current = e.target === e.currentTarget; }}
-      onClick={e => { if (outside.current && e.target === e.currentTarget) close(); }}>
+      onClick={e => { if (outside.current && e.target === e.currentTarget) save(); }}>
       <div>
         <header>
           <button type="button" onClick={close}>Cancel</button>
           <strong>{row.node.textContent}</strong>
-          <button type="button" onClick={() => { close(); apply(editor, row, priority, minutes); }}>Done</button>
+          <button type="button" onClick={save}>Done</button>
         </header>
         <div className="plan-field">Priority
           <button type="button" aria-label="Clear priority" onClick={() => setPriority(0)}

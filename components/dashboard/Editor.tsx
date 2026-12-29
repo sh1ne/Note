@@ -390,32 +390,28 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
                 </svg>
               </button>
               {showShareMenu && (
-                <div className="send-menu absolute right-0 top-full mt-2 bg-bg-secondary rounded-xl p-3 shadow-lg z-50"
+                <div className="send-menu absolute right-0 top-full mt-1 bg-bg-secondary rounded-xl z-50"
                   onMouseDown={e => e.preventDefault()}>
                   {selection.current && !selection.current.empty ? (
                     <>
                       {['Copy','Cut'].map(action => (
-                        <div key={action} className="mb-3">
-                          <div className="text-sm font-semibold mb-1">{action} to</div>
-                          <div className="flex gap-2">
-                            {destinations.map(({target,label}) => (
-                              <button type="button" key={target.id}
-                                aria-label={action + ' to ' + label}
-                                disabled={!isOnline || !fresh || !!uploads || sending}
-                                className="flex-1 min-h-11 rounded-lg bg-bg-primary font-medium text-sm disabled:opacity-50"
-                                onClick={() => send(target,label,action === 'Cut')}>
-                                {label}
-                              </button>
-                            ))}
-                          </div>
+                        <div key={action} className="send-row">
+                          <span>{action} to</span>
+                          {destinations.map(({target,label}) => (
+                            <button type="button" key={target.id}
+                              aria-label={action + ' to ' + label}
+                              disabled={!isOnline || !fresh || !!uploads || sending}
+                              onClick={() => send(target,label,action === 'Cut')}>
+                              {label}
+                            </button>
+                          ))}
                         </div>
                       ))}
-                      {(!isOnline || !fresh) && <p className="text-sm mb-2">Connect and sync to send text.</p>}
+                      {(!isOnline || !fresh) && <p>Connect and sync to send text.</p>}
                     </>
-                  ) : <p className="text-sm text-text-secondary pb-3">Select text to copy or cut it to another list.</p>}
-                  <button type="button" onClick={emailText}
-                    className="flex items-center justify-center w-full min-h-11 border-t border-bg-primary">
-                    <span className="text-sm font-medium">{selection.current?.empty ? 'Email note' : 'Email selection'}</span>
+                  ) : <p>Select text to copy or cut it to another list.</p>}
+                  <button type="button" className="send-email" onClick={emailText}>
+                    {selection.current?.empty ? 'Email note' : 'Email selection'}
                   </button>
                 </div>
               )}

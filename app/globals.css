@@ -425,19 +425,51 @@ body:has(.editor-shell) {
 }
 .line-controls[data-done="ready"]::after { background: #78e1c4; color: #062821; }
 .send-menu {
-  width: min(17rem, calc(100vw - 4.5rem));
+  width: min(240px, calc(100vw - 68px));
+  padding: 6px 7px 2px;
+  font-size: 13px;
   max-height: calc(var(--visible-height, 100dvh) - var(--noter-top) - 80px);
   overflow-y: auto;
   overscroll-behavior: contain;
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--text-primary) 16%, transparent), 0 12px 28px #0005;
 }
-.send-menu button:active { background-color: #78e1c4; color: #062821; }
+.send-row { display: flex; gap: 4px; align-items: center; margin-bottom: 4px; }
+.send-row > span { width: 53px; padding-left: 3px; font-weight: 600; }
+.send-menu button { min-height: 39px; font-weight: 500; touch-action: manipulation; }
+.send-row button { flex: 1; background: var(--bg-primary); border-radius: 8px; }
+.send-email { width: 100%; color: #d8b4fe; }
+[data-theme="light"] .send-email { color: #7733a4; }
+.send-menu p { padding: 4px; color: var(--text-secondary); }
+.send-menu button:disabled { opacity: .5; }
+.send-menu button:enabled:active { background-color: #78e1c4; color: #062821; }
 
-/* An unplanned line only pays for the original grip. Keep the extra space
-   beside its text when a wrapped task carries a rank or an estimate. */
-.tiptap :is(p,h1,h2,h3,h4,h5,h6)[data-priority] { padding-right: 26px; }
-.tiptap :is(p,h1,h2,h3,h4,h5,h6)[data-minutes] { padding-right: 53px; }
-.tiptap :is(p,h1,h2,h3,h4,h5,h6)[data-priority][data-minutes] { padding-right: 78px; }
+/* Float a single invisible label in the first line only. Wrapped text can
+   flow below it. Neither the spacer nor the controls enter the document. */
+.tiptap :is([data-priority],[data-minutes])::before {
+  content: "";
+  float: right;
+  visibility: hidden;
+  pointer-events: none;
+  height: 1px;
+  margin-left: 2px;
+  white-space: nowrap;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: normal;
+}
+.tiptap [data-priority]::before { padding-left: 20px; }
+.tiptap [data-priority][data-minutes]::before { padding-left: 24px; }
+.line-badges {
+  position: absolute;
+  top: 0;
+  right: 32px;
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  height: min(100%, 1.5em);
+}
 .line-controls button svg { opacity: .68; margin-left: 2px; }
 .line-controls button:is(:hover,:active) svg { opacity: 1; }
 .line-highlight {
@@ -472,7 +504,7 @@ body:has(.editor-shell) {
   color: #10151b;
   font-weight: 700;
 }
-.rank-badge { min-width: 20px; border-radius: 6px; text-align: center; }
+.rank-badge { width: 20px; border-radius: 6px; text-align: center; }
 .line-notice {
   position: fixed;
   top: calc(var(--noter-top) + var(--visible-top, 0px) + 60px);
@@ -486,6 +518,7 @@ body:has(.editor-shell) {
   font-size: 14px;
   pointer-events: none;
 }
+.line-notice button { pointer-events: auto; min-height: 36px; padding: 0 12px; font-weight: 600; }
 .task-plan {
   --accent: #78e1c4;
   background: var(--bg-secondary);
@@ -493,25 +526,25 @@ body:has(.editor-shell) {
   padding: 0;
   margin: auto;
   border: 1px solid color-mix(in srgb, var(--text-primary) 14%, transparent);
-  width: min(390px, calc(100vw - 18px));
+  width: min(358px, calc(100vw - 18px));
   max-width: none;
   max-height: calc(100dvh - 36px);
-  border-radius: 20px;
-  font-size: 15px;
+  border-radius: 16px;
+  font-size: 14px;
   box-shadow: 0 12px 45px #0006;
   overscroll-behavior: contain;
 }
 [data-theme="light"] .task-plan { --accent: #086952; }
 .task-plan::backdrop { background: #0008; }
-.task-plan > div { padding: 5px clamp(10px, 3.5vw, 16px) 10px; }
+.task-plan > div { padding: 0 10px 4px; }
 .task-plan header, .plan-field, .time-stops { display: flex; align-items: center; gap: 12px; }
 .task-plan header { border-bottom: 1px solid color-mix(in srgb, var(--text-primary) 13%, transparent); }
 .task-plan header strong { flex: 1; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; text-align: center; }
-.task-plan button { min-height: 40px; touch-action: manipulation; border-radius: 9px; }
-.task-plan header button { color: var(--text-secondary); min-height: 46px; }
+.task-plan button { min-height: 36px; touch-action: manipulation; border-radius: 9px; }
+.task-plan header button { color: var(--text-secondary); min-height: 40px; min-width: 44px; }
 .task-plan header button:last-child { color: var(--accent); font-weight: 700; }
-.plan-field { min-height: 43px; font-weight: 600; }
-.plan-field button { margin-left: auto; font-size: 14px; color: var(--text-secondary); font-weight: 400; }
+.plan-field { min-height: 30px; font-weight: 600; }
+.plan-field button { margin-left: auto; min-width: 44px; min-height: 31px; font-size: 13px; color: var(--text-secondary); font-weight: 400; }
 .plan-field output { color: var(--accent); font-variant-numeric: tabular-nums; }
 .plan-levels, .time-stops { display: grid; grid-template-columns: repeat(10, 1fr); gap: 3px; }
 .plan-levels button { background: var(--bg-primary); font-weight: 600; box-shadow: inset 0 -3px var(--rank); }

@@ -297,6 +297,9 @@ def editing_controls(page):
     expect(page.get_by_text('Email selection',exact=True)).to_be_visible()
     assert not page.evaluate("document.activeElement.isContentEditable || getSelection().toString().length>0")
     expect(page.get_by_role('button',name='Copy to Long')).to_be_visible()
+    menu=page.locator('.send-menu')
+    assert menu.evaluate("""el=>el.scrollWidth<=el.clientWidth && el.offsetHeight<160 &&
+        [...el.querySelectorAll("button")].every(b=>b.offsetWidth>=43 && b.offsetHeight>=38)""")
     page.get_by_label('Dismiss panel').click(position={'x':5,'y':260})
     expect(body).to_have_text(before)
     synced(page)
@@ -1031,7 +1034,7 @@ def new_lines(p, values):
 
 def plan_lines(p, browser):
     rows=p.locator('.tiptap > p')
-    grips=p.locator('[data-line-pos]')
+    grips=p.locator('[data-line-index]')
     sheet=p.get_by_role('dialog',name='Line details')
     def button(label):return sheet.get_by_role('button',name=label,exact=True)
     def edit(index,rank=None,estimate=None):
@@ -1052,11 +1055,16 @@ def plan_lines(p, browser):
     p.keyboard.press('End')
     for _ in range(6):p.keyboard.press('ArrowLeft')
     expect(sheet.locator('output')).to_have_text('5h')
-    button('Done').tap()
+    assert sheet.bounding_box()['height']<230
+    p.touchscreen.tap(14,80)
+    expect(sheet).to_have_count(0)
     ranked=['Third line','First line','Second line','Fourth line']
     expect(rows).to_have_text(ranked)
     expect(grips.first.locator('.time-badge')).to_have_text('5h')
     expect(grips.first.locator('.rank-badge')).to_have_text('10')
+    rank=grips.first.locator('.rank-badge').bounding_box()
+    time=grips.first.locator('.time-badge').bounding_box()
+    assert 0 < time['x']-rank['x']-rank['width'] <= 5
     p.get_by_title('Undo',exact=True).tap()
     expect(rows).to_have_text(initial)
     expect(p.locator('.time-badge')).to_have_count(0)
@@ -1125,7 +1133,7 @@ def copy_gestures(p):
         b=locator.bounding_box()
         return (round(b['x']+b['width']/2),round(b['y']+b['height']/2))
     row=p.locator('.tiptap > p').nth(1)
-    handle=p.locator('[data-line-pos]').nth(1)
+    handle=p.locator('[data-line-index]').nth(1)
     lit=p.locator('.line-highlight')
     p.evaluate('window.testCopy = null')
     point=center(handle)
@@ -1151,7 +1159,37 @@ def copy_gestures(p):
     expect(lit).to_be_hidden()
     assert not p.evaluate('window.testCopy')
     expect(row).to_have_text('Call the shop')
+    # Simulate denied async writes and verify the browser's actual copy
+    # event by pasting in a throwaway field outside the notebook.
+    p.evaluate("""() => {
+      window.originalWrite=navigator.clipboard.writeText
+      navigator.clipboard.writeText=async()=>{throw new DOMException('Test denial','NotAllowedError')}
+      window.testSink=document.createElement('textarea')
+      document.body.append(window.testSink)
+    }""")
+    def long_press():
+        touch('Start',point)
+        expect(p.locator('.line-controls')).to_have_attribute('data-hold','ready')
+        touch('End')
+    long_press()
+    p.evaluate("window.testSink.focus({preventScroll:true})")
+    p.keyboard.press('Control+v')
+    assert p.evaluate('window.testSink.value')=='Call the shop'
+    p.evaluate("""() => {
+      window.testSink.remove()
+      window.originalCommand=document.execCommand
+      document.execCommand=()=>false
+    }""")
+    long_press()
+    retry=p.get_by_role('button',name='Copy line',exact=True)
+    expect(retry).to_be_visible()
+    p.evaluate("() => { navigator.clipboard.writeText=window.originalWrite }")
+    retry.tap()
+    p.wait_for_function("window.testCopy==='Call the shop'")
+    p.evaluate("() => { document.execCommand=window.originalCommand }")
+    expect(p.locator('.tiptap > p')).to_have_text(['Read mail','Call the shop','Stretch'])
     session.detach()
+    print('PASS denied clipboard write, plain-text paste and single-tap retry')
     print('PASS instant grip feedback, long press line and handle copy only that line, vertical movement cancels')
 
 
@@ -1159,7 +1197,7 @@ def line_gestures(p, browser):
     lines=['First task', 'Read the book', 'Clean up']
     new_lines(p,lines)
     rows=p.locator('.tiptap > p')
-    handles=p.locator('[data-line-pos]')
+    handles=p.locator('[data-line-index]')
     expect(handles).to_have_count(3)
     def center(item):
         box=item.bounding_box()

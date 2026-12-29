@@ -3,8 +3,10 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Editor } from '@tiptap/react';
 import type { Node } from '@tiptap/pm/model';
-import { Selection } from '@tiptap/pm/state';
-import LinePlan, { details, duration, type PlanTarget } from './LinePlan';
+import { Selection, TextSelection, type Transaction } from '@tiptap/pm/state';
+import { ReplaceStep } from '@tiptap/pm/transform';
+import { copyLineText } from './lineCopy';
+import LinePlan, { details, duration, estimateStyles, type PlanTarget } from './LinePlan';
 import { closeHistory } from '@tiptap/pm/history';
 
 type Row = {
@@ -19,18 +21,43 @@ type Row = {
 
 const lists = new Set(['bulletList', 'orderedList', 'taskList']);
 
-// Track real paragraphs and list items, never soft wraps or character offsets
-// inferred from the screen. Controls live outside the editable document.
+// Only measure the touched line during scrolling and long presses.
+function measureRow(node: Node, pos: number, group: number, element: HTMLElement, origin: number): Row {
+  const box = element.getBoundingClientRect();
+  const simple = group === -1 || (node.childCount === 1 && node.firstChild?.isTextblock);
+  const removable = !!simple && !element.querySelector('img:not(.ProseMirror-separator), table');
+  return { node, pos, group, element, top: box.top - origin, height: box.height, removable };
+}
+
+function touchedRow(editor: Editor, element: HTMLElement, root: HTMLElement) {
+  const { view } = editor;
+  const inside = view.posAtDOM(element, 0);
+  if (inside < 1) return;
+  const $pos = view.state.doc.resolve(inside);
+  const list = $pos.depth === 2 && lists.has($pos.node(1).type.name);
+  if (!list && !($pos.depth === 1 && $pos.parent.isTextblock)) return;
+  if (view.nodeDOM(inside - 1) !== element) return;
+  return measureRow($pos.parent, inside - 1, list ? $pos.before(1) : -1, element, root.getBoundingClientRect().top);
+}
+
+// Grips are keyed by row order. Plain typing within an existing line needs
+// no rebuild. ResizeObserver handles wrapping or a change in line height.
+function justTyping(tr: Transaction) {
+  const step = tr.steps[0];
+  if (tr.steps.length !== 1 || !(step instanceof ReplaceStep) || step.slice.openStart || step.slice.openEnd)
+    return false;
+  const from = tr.before.resolve(step.from);
+  if (!from.parent.isTextblock || step.to > from.end() ||
+      step.slice.content.content.some(n => !n.isText)) return false;
+  return !!from.parent.textContent.trim() && !!tr.doc.resolve(step.from).parent.textContent.trim();
+}
+
 function measure(editor: Editor, origin: number) {
   const rows: Row[] = [];
   const { view } = editor;
   function add(node: Node, pos: number, group: number) {
     const element = view.nodeDOM(pos);
-    if (!(element instanceof HTMLElement)) return;
-    const box = element.getBoundingClientRect();
-    const simple = group === -1 || (node.childCount === 1 && node.firstChild?.isTextblock);
-    const removable = !!simple && !element.querySelector('img:not(.ProseMirror-separator), table');
-    rows.push({ node, pos, group, element, top: box.top - origin, height: box.height, removable });
+    if (element instanceof HTMLElement) rows.push(measureRow(node, pos, group, element, origin));
   }
   view.state.doc.forEach((node, pos) => {
     if (node.isTextblock) add(node, pos, -1);
@@ -65,7 +92,7 @@ function change(editor: Editor, doc: Node, row: Row, next?: Row) {
 export default function LineControls({ editor }: { editor: Editor }) {
   const layer = useRef<HTMLDivElement>(null);
   const [plan, setPlan] = useState<PlanTarget>();
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState<{ message: string; retry?: () => void }>();
   const [rows, setRows] = useState<Row[]>([]);
 
   useEffect(() => {
@@ -76,6 +103,7 @@ export default function LineControls({ editor }: { editor: Editor }) {
     const marker = root.querySelector<HTMLElement>('.line-drop')!;
     let frame = 0, auto = 0, holdTimer = 0, noticeTimer = 0;
     let held = false;
+    let released: Row | undefined;
     let alive = true;
     const light = root.querySelector<HTMLElement>('.line-highlight')!;
     function highlight(row: Row) {
@@ -91,22 +119,28 @@ export default function LineControls({ editor }: { editor: Editor }) {
         root.dataset.hold = 'ready';
       }, 380);
     }
-    function report(message: string) {
+    let request = 0;
+    function report(message: string, retry?: () => void) {
       if (!alive) return;
       clearTimeout(noticeTimer);
-      setNotice(message);
-      noticeTimer = window.setTimeout(() => setNotice(''), 1700);
+      setNotice({ message, retry });
+      noticeTimer = window.setTimeout(() => setNotice(undefined), retry ? 6500 : 1700);
     }
-    function copyLine(row: Row) {
-      // Invoke the Clipboard API during release. A timeout has no clipboard
-      // activation on Safari. Only copy text from this row, never its title.
-      const text = row.node.textBetween(0, row.node.content.size, '\n',
-        n => n.type.name === 'hardBreak' ? '\n' : '');
-      const fail = () => report('Could not copy. Select the text and use Copy.');
-      try {
-        if (!navigator.clipboard?.writeText) return fail();
-        void navigator.clipboard.writeText(text).then(() => report('Line copied'), fail);
-      } catch { fail(); }
+    async function copyLine(row: Row, retry = false) {
+      const id = ++request;
+      if (editor.isDestroyed || editor.state.doc.nodeAt(row.pos) !== row.node) return;
+      const copied = await copyLineText(row.node, retry);
+      if (!alive || id !== request || editor.isDestroyed) return;
+      if (copied) return report('Line copied');
+      if (!retry) return report('Copy line', () => copyLine(row, true));
+      // Both clipboard mechanisms were unavailable. Leave only this line
+      // selected for the phone's own Copy command.
+      const start = row.pos + (row.node.isTextblock ? 1 : 2);
+      const end = row.pos + row.node.nodeSize - (row.node.isTextblock ? 1 : 2);
+      editor.view.dispatch(editor.state.tr.setSelection(TextSelection.between(
+        editor.state.doc.resolve(start), editor.state.doc.resolve(end))));
+      editor.view.focus();
+      report('Tap Copy in the selection menu');
     }
     function showPlan(row: Row) {
       if (editor.isDestroyed || editor.view.composing || !row.element.isConnected) return;
@@ -136,12 +170,14 @@ export default function LineControls({ editor }: { editor: Editor }) {
         if (!editor.isDestroyed && !drag && !swipe) setRows(measure(editor, root.getBoundingClientRect().top));
       });
     }
-    function changed({ transaction }: { transaction: { docChanged: boolean } }) {
-      if (transaction.docChanged) {
-        clear();
-        setPlan(undefined);
-        layout();
-      }
+    function changed({ transaction }: { transaction: Transaction }) {
+      if (!transaction.docChanged) return;
+      request++;
+      released = undefined;
+      if (drag || swipe) clear();
+      setPlan(undefined);
+      setNotice(undefined);
+      if (!justTyping(transaction)) layout();
     }
     function track() {
       if (!drag?.moved) return;
@@ -162,15 +198,16 @@ export default function LineControls({ editor }: { editor: Editor }) {
       if (dy) auto = requestAnimationFrame(track);
     }
     function handle(e: Event) {
-      return e.target instanceof Element ? e.target.closest<HTMLButtonElement>('[data-line-pos]') : null;
+      return e.target instanceof Element ? e.target.closest<HTMLButtonElement>('[data-line-index]') : null;
     }
     function down(e: PointerEvent) {
       const button = handle(e);
       if (!e.isPrimary || e.button !== 0 || !button || editor.view.composing) return;
       e.preventDefault();
+      released = undefined;
       clear();
       const latest = measure(editor, root.getBoundingClientRect().top);
-      const row = latest.find(r => r.pos === Number(button.dataset.linePos));
+      const row = latest[Number(button.dataset.lineIndex)];
       if (!row) return;
       button.setPointerCapture(e.pointerId);
       highlight(row);
@@ -194,20 +231,29 @@ export default function LineControls({ editor }: { editor: Editor }) {
       const copy = held;
       clear();
       if (moved) change(editor, doc, row, target);
-      else if (copy) copyLine(row);
+      else if (copy) released = row;
       else showPlan(row);
     }
     // A touch generates a second click after pointerup. It can hit the
     // newly mounted sheet or the text underneath a completed drag.
     function finishTouch(e: TouchEvent) {
-      if (e.cancelable && handle(e)) e.preventDefault();
+      if (!handle(e)) return;
+      if (e.cancelable) e.preventDefault();
+      // Touch and pointer release order differs across browsers. A hold
+      // writes exactly once, from touchend, even if capture has just ended.
+      const row = released ?? (held && !drag?.moved ? drag?.row : undefined);
+      released = undefined;
+      if (row && !e.touches.length) {
+        clear();
+        void copyLine(row);
+      }
     }
     function keyboard(e: KeyboardEvent) {
       const button = handle(e);
       if (!button || !['ArrowDown','ArrowUp','Delete','Enter',' '].includes(e.key)) return;
       e.preventDefault();
       const latest = measure(editor, root.getBoundingClientRect().top);
-      const row = latest.find(r => r.pos === Number(button.dataset.linePos));
+      const row = latest[Number(button.dataset.lineIndex)];
       if (!row) return;
       if (e.key === 'Enter' || e.key === ' ') return showPlan(row);
       const peers = latest.filter(r => r.group === row.group);
@@ -225,8 +271,8 @@ export default function LineControls({ editor }: { editor: Editor }) {
       const touch = e.touches[0];
       if (touch.clientX < 24 || touch.clientX > window.innerWidth - 24) return;
       const element = e.target.closest('li') ?? e.target.closest('p,h1,h2,h3,h4,h5,h6');
-      if (!element) return;
-      const row = measure(editor, root.getBoundingClientRect().top).find(r => r.element === element);
+      if (!(element instanceof HTMLElement)) return;
+      const row = touchedRow(editor, element, root);
       if (!row?.removable || !row.node.textContent.trim()) return;
       hold(row);
       swipe = { doc: editor.state.doc, row, x: touch.clientX, y: touch.clientY, time: e.timeStamp, active: false };
@@ -260,7 +306,7 @@ export default function LineControls({ editor }: { editor: Editor }) {
       clear();
       if (copy) {
         if (e.cancelable) e.preventDefault();
-        copyLine(row);
+        void copyLine(row);
         return;
       }
       if (!active) return;
@@ -314,6 +360,7 @@ export default function LineControls({ editor }: { editor: Editor }) {
   }, [editor]);
 
   return <>
+    <style>{estimateStyles}</style>
     <div ref={layer} className="line-controls">
       <div className="line-highlight" hidden />
       <div className="line-drop" hidden />
@@ -322,12 +369,16 @@ export default function LineControls({ editor }: { editor: Editor }) {
         const { priority, minutes } = details(row.node);
         const label = (priority ? ', priority ' + priority : '') + (minutes ? ', ' + duration(minutes) : '');
         return (
-          <button key={row.pos} type="button" data-line-pos={row.pos}
+          <button key={i} type="button" data-line-index={i}
             style={{top: row.top, height: Math.min(36, row.height)}}
             aria-label={'Reorder line ' + (i + 1) + label} title="Tap for priority and time, drag to reorder"
             aria-haspopup="dialog" aria-keyshortcuts="ArrowUp ArrowDown Enter">
-            {!!minutes && <span className="time-badge">{duration(minutes)}</span>}
-            {!!priority && <span className="rank-badge" data-rank={priority}>{priority}</span>}
+            {(priority > 0 || minutes > 0) && (
+              <span className="line-badges">
+                {!!priority && <span className="rank-badge" data-rank={priority}>{priority}</span>}
+                {!!minutes && <span className="time-badge">{duration(minutes)}</span>}
+              </span>
+            )}
             <svg width="16" height="16" aria-hidden="true" viewBox="0 0 16 16" fill="currentColor">
               {[3,8,13].map(y => <g key={y}><circle cx="5.5" cy={y} r="1.35"/><circle cx="10.5" cy={y} r="1.35"/></g>)}
             </svg>
@@ -336,6 +387,8 @@ export default function LineControls({ editor }: { editor: Editor }) {
       })}
     </div>
     {plan && <LinePlan editor={editor} row={plan} close={() => setPlan(undefined)} />}
-    {notice && <div className="line-notice" aria-live="polite">{notice}</div>}
+    {notice && <div className="line-notice" aria-live="polite">
+      {notice.retry ? <button type="button" onClick={notice.retry}>{notice.message}</button> : notice.message}
+    </div>}
   </>;
 }
