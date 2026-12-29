@@ -1,4 +1,4 @@
-name: Retest selection and line plans in current WebKit
+name: Check viewport and selection after browser rendering
 on:
   push:
     branches: [checks/wrapped-tasks-c078d62]
@@ -130,19 +130,17 @@ jobs:
           import offline as suite
           from tempfile import TemporaryDirectory
           with suite.sync_playwright() as pw, TemporaryDirectory() as profile:
-              suite.run(pw,profile)
-              try:
+              if suite.os.environ.get('RUN_LINES'):
+                  suite.send_and_merge(pw,setup=True)
+              else:
+                  suite.run(pw,profile)
                   suite.webkit_smoke(pw)
-              except Exception:
-                  traceback.print_exc()
                   suite.send_and_merge(pw)
-                  raise
-              suite.send_and_merge(pw)
           PY
           SH
           sed -i '/^python3 -u tests\/offline\.py$/d' tests/run.sh
           cat >> tests/run.sh <<'SH'
-          docker run --rm --network host --shm-size=1g -e PAGES_TEST_BIN -e NOTER_TEST_WEBKIT -v "$PWD/tests:/repo/tests:ro" -v "$RUNNER_TEMP/playwright.sh:/run-browser.sh:ro" -w /repo noter-browsers bash /run-browser.sh
+          docker run --rm --network host --shm-size=1g -e RUN_LINES -e PAGES_TEST_BIN -e NOTER_TEST_WEBKIT -v "$PWD/tests:/repo/tests:ro" -v "$RUNNER_TEMP/playwright.sh:/run-browser.sh:ro" -w /repo noter-browsers bash /run-browser.sh
           SH
           python3 - <<'PY'
           from pathlib import Path
@@ -155,7 +153,16 @@ jobs:
                   print('Select All at tap', repr(selected), repr(before))
                   page.wait_for_timeout(400)
                   print('Select All after render',repr(page.evaluate('String(getSelection()).trim()')),page.evaluate("document.activeElement.className"))
-              assert selected==before"""
-          f.write_text(s.replace(check,debug))
+              assert page.evaluate('String(getSelection()).trim()')==before"""
+          s=s.replace(check,debug)
+          check="        boxes = page.locator('nav button').evaluate_all"
+          timing="""        page.evaluate("() => new Promise(done => requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))))")
+                  print('Viewport',width,page.evaluate("[innerWidth,innerHeight,visualViewport.height,document.querySelector('nav button').getBoundingClientRect().bottom]"))
+          """
+          f.write_text(s.replace(check,timing+check))
           PY
-          bash tests/emulators.sh
+          if ! bash tests/emulators.sh; then
+            echo "Rerunning the line-plan tests independently with fresh local data"
+            RUN_LINES=1 bash tests/emulators.sh
+            exit 1
+          fi
