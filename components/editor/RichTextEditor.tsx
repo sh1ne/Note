@@ -6,6 +6,7 @@ import { AllSelection, Selection } from '@tiptap/pm/state';
 import { closeHistory } from '@tiptap/pm/history';
 import PhotoViewer from './PhotoViewer';
 import LineControls from './LineControls';
+import { TaskFields } from './LinePlan';
 import { useEffect } from 'react';
 import StarterKit from '@tiptap/starter-kit';
 import TextAlign from '@tiptap/extension-text-align';
@@ -44,6 +45,7 @@ export default function RichTextEditor({
     immediatelyRender: false,
     shouldRerenderOnTransaction: false,
     extensions: [
+      TaskFields,
       StarterKit.configure({
         // Exclude codeBlock from StarterKit since we're not using it
         codeBlock: false,

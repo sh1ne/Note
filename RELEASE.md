@@ -46,6 +46,9 @@ The live site is [Noter](https://noter.ryankrajniak.com/) with [Now](https://not
 - [ ] Verify the Home Screen icon from Safari opens Now in the default notebook, including after changing the default.
 - [ ] Open Now from Safari and the installed app. Time the launch and unlock separately. After idle lock, confirm that AutoFill offers the passphrase and that the email login is still separate.
 - [ ] Hold a photo, zoom, pan and close it. Scroll over the photo and check that it stays closed.
+- [ ] Hold a text line and its grip. Verify the full line highlights before movement, and only the line text reaches the clipboard on release. Check that dragging and swiping do not overwrite the clipboard.
+- [ ] Tap the grip and choose priority 10 and 5 hours. Verify the line moves above lower ranks, retains formatting after reopening, and the two values can be cleared independently. Check a blank separator and a checked item.
+- [ ] On iPhone, select two words with the native handles and tap Send text. Confirm the iOS selection menu disappears and all four copy and cut destinations are reachable from Now.
 - [ ] Select All and toggle all four text styles. Undo and redo them individually. Use the purple button to copy two selected words to a different list. Check that the source is unchanged and only those words were appended. Cut them to a third list and verify both notes after a refresh.
 - [ ] Drag a paragraph and a checklist item. Swipe a text line left and undo it. Confirm ordinary scrolling, selecting text and touching a picture leave their contents intact.
 - [ ] Check + and More in portrait and landscape. Confirm only one tab is highlighted, a custom note appears between + and Scratch, and tapping above the buttons leaves the keyboard closed. Dismiss Find and Share by tapping outside each. Tap below text, then tap inside a word. Verify caret position and that the action bar and title stay visible with the keyboard open.

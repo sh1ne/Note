@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Editor } from '@tiptap/react';
 import type { Node } from '@tiptap/pm/model';
 import { Selection } from '@tiptap/pm/state';
+import LinePlan, { details, duration, type PlanTarget } from './LinePlan';
 import { closeHistory } from '@tiptap/pm/history';
 
 type Row = {
@@ -63,6 +64,8 @@ function change(editor: Editor, doc: Node, row: Row, next?: Row) {
 
 export default function LineControls({ editor }: { editor: Editor }) {
   const layer = useRef<HTMLDivElement>(null);
+  const [plan, setPlan] = useState<PlanTarget>();
+  const [notice, setNotice] = useState('');
   const [rows, setRows] = useState<Row[]>([]);
 
   useEffect(() => {
@@ -71,7 +74,45 @@ export default function LineControls({ editor }: { editor: Editor }) {
     const scroller = surface.parentElement!;
     const area = editor.view.dom;
     const marker = root.querySelector<HTMLElement>('.line-drop')!;
-    let frame = 0, auto = 0;
+    let frame = 0, auto = 0, holdTimer = 0, noticeTimer = 0;
+    let held = false;
+    let alive = true;
+    const light = root.querySelector<HTMLElement>('.line-highlight')!;
+    function highlight(row: Row) {
+      light.style.top = row.top + 'px';
+      light.style.height = row.height + 'px';
+      light.hidden = false;
+    }
+    function hold(row: Row) {
+      holdTimer = window.setTimeout(() => {
+        if (editor.isDestroyed || editor.view.composing || !row.element.isConnected) return;
+        held = true;
+        highlight(row);
+        root.dataset.hold = 'ready';
+      }, 380);
+    }
+    function report(message: string) {
+      if (!alive) return;
+      clearTimeout(noticeTimer);
+      setNotice(message);
+      noticeTimer = window.setTimeout(() => setNotice(''), 1700);
+    }
+    function copyLine(row: Row) {
+      // Invoke the Clipboard API during release. A timeout has no clipboard
+      // activation on Safari. Only copy text from this row, never its title.
+      const text = row.node.textBetween(0, row.node.content.size, '\n',
+        n => n.type.name === 'hardBreak' ? '\n' : '');
+      const fail = () => report('Could not copy. Select the text and use Copy.');
+      try {
+        if (!navigator.clipboard?.writeText) return fail();
+        void navigator.clipboard.writeText(text).then(() => report('Line copied'), fail);
+      } catch { fail(); }
+    }
+    function showPlan(row: Row) {
+      if (editor.isDestroyed || editor.view.composing || !row.element.isConnected) return;
+      area.blur();
+      setPlan({ doc: editor.state.doc, pos: row.pos, node: row.node, group: row.group });
+    }
     let drag: { id: number; doc: Node; row: Row; peers: Row[]; target: Row; start: number; y: number; moved: boolean } | undefined;
     let swipe: { doc: Node; row: Row; x: number; y: number; time: number; active: boolean } | undefined;
     // Never change class/style attributes on ProseMirror nodes. A DOM
@@ -79,6 +120,10 @@ export default function LineControls({ editor }: { editor: Editor }) {
     let preview: Animation | undefined;
     const clear = () => {
       cancelAnimationFrame(auto);
+      clearTimeout(holdTimer);
+      held = false;
+      light.hidden = true;
+      root.removeAttribute('data-hold');
       preview?.cancel();
       preview = undefined;
       root.removeAttribute('data-done');
@@ -94,6 +139,7 @@ export default function LineControls({ editor }: { editor: Editor }) {
     function changed({ transaction }: { transaction: { docChanged: boolean } }) {
       if (transaction.docChanged) {
         clear();
+        setPlan(undefined);
         layout();
       }
     }
@@ -127,6 +173,8 @@ export default function LineControls({ editor }: { editor: Editor }) {
       const row = latest.find(r => r.pos === Number(button.dataset.linePos));
       if (!row) return;
       button.setPointerCapture(e.pointerId);
+      highlight(row);
+      if (e.pointerType === 'touch') hold(row);
       drag = { id: e.pointerId, doc: editor.state.doc, row, target: row,
         peers: latest.filter(r => r.group === row.group), start: e.clientY, y: e.clientY, moved: false };
     }
@@ -135,23 +183,33 @@ export default function LineControls({ editor }: { editor: Editor }) {
       drag.y = e.clientY;
       if (!drag.moved && Math.abs(drag.start - drag.y) < 5) return;
       drag.moved = true;
-      preview ??= drag.row.element.animate([{ backgroundColor: '#2eb99836' }], {duration:1, fill:'forwards'});
+      clearTimeout(holdTimer);
+      root.removeAttribute('data-hold');
       cancelAnimationFrame(auto);
       track();
     }
     function finish(e: PointerEvent) {
       if (!drag || drag.id !== e.pointerId) return;
       const { doc, row, target, moved } = drag;
+      const copy = held;
       clear();
       if (moved) change(editor, doc, row, target);
+      else if (copy) copyLine(row);
+      else showPlan(row);
+    }
+    // A touch generates a second click after pointerup. It can hit the
+    // newly mounted sheet or the text underneath a completed drag.
+    function finishTouch(e: TouchEvent) {
+      if (e.cancelable && handle(e)) e.preventDefault();
     }
     function keyboard(e: KeyboardEvent) {
       const button = handle(e);
-      if (!button || !['ArrowDown','ArrowUp','Delete'].includes(e.key)) return;
+      if (!button || !['ArrowDown','ArrowUp','Delete','Enter',' '].includes(e.key)) return;
       e.preventDefault();
       const latest = measure(editor, root.getBoundingClientRect().top);
       const row = latest.find(r => r.pos === Number(button.dataset.linePos));
       if (!row) return;
+      if (e.key === 'Enter' || e.key === ' ') return showPlan(row);
       const peers = latest.filter(r => r.group === row.group);
       const next = peers[peers.indexOf(row) + (e.key === 'ArrowUp' ? -1 : 1)];
       if (e.key === 'Delete') change(editor, editor.state.doc, row);
@@ -170,6 +228,7 @@ export default function LineControls({ editor }: { editor: Editor }) {
       if (!element) return;
       const row = measure(editor, root.getBoundingClientRect().top).find(r => r.element === element);
       if (!row?.removable || !row.node.textContent.trim()) return;
+      hold(row);
       swipe = { doc: editor.state.doc, row, x: touch.clientX, y: touch.clientY, time: e.timeStamp, active: false };
     }
     function slide(e: TouchEvent) {
@@ -178,7 +237,8 @@ export default function LineControls({ editor }: { editor: Editor }) {
       const dx = swipe.x - e.touches[0].clientX;
       const dy = Math.abs(swipe.y - e.touches[0].clientY);
       if (!swipe.active && Math.max(Math.abs(dx), dy) < 9) return;
-      if (dx < 0 || dy > 32 || dx < dy * 2 || (!swipe.active && e.timeStamp - swipe.time > 330)) {
+      clearTimeout(holdTimer);
+      if (held || dx < 0 || dy > 32 || dx < dy * 2 || (!swipe.active && e.timeStamp - swipe.time > 330)) {
         clear(); return;
       }
       swipe.active = true;
@@ -196,15 +256,25 @@ export default function LineControls({ editor }: { editor: Editor }) {
       if (!swipe) return;
       const { row, doc, x, y, active } = swipe;
       const touch = e.changedTouches[0];
+      const copy = held && !e.touches.length && Math.hypot(x - touch.clientX, y - touch.clientY) < 10;
       clear();
+      if (copy) {
+        if (e.cancelable) e.preventDefault();
+        copyLine(row);
+        return;
+      }
       if (!active) return;
       if (e.cancelable) e.preventDefault();
       if (!e.touches.length && editor.state.selection.empty && x - touch.clientX >= 80 &&
           Math.abs(y - touch.clientY) <= 32) change(editor, doc, row);
     }
+    function blockMenu(event: Event) {
+      if (held) event.preventDefault();
+    }
     const resizer = new ResizeObserver(layout);
     resizer.observe(area);
     editor.on('transaction', changed);
+    root.addEventListener('touchend', finishTouch, { passive: false });
     root.addEventListener('pointerdown', down);
     root.addEventListener('pointermove', move);
     root.addEventListener('pointerup', finish);
@@ -215,6 +285,8 @@ export default function LineControls({ editor }: { editor: Editor }) {
     area.addEventListener('touchmove', slide, {passive:false});
     area.addEventListener('touchend', end, {passive:false});
     area.addEventListener('touchcancel', clear);
+    surface.addEventListener('contextmenu', blockMenu);
+    surface.addEventListener('selectstart', blockMenu);
     window.addEventListener('blur', clear);
     layout();
     return () => {
@@ -222,6 +294,7 @@ export default function LineControls({ editor }: { editor: Editor }) {
       cancelAnimationFrame(frame);
       resizer.disconnect();
       editor.off('transaction', changed);
+      root.removeEventListener('touchend', finishTouch);
       root.removeEventListener('pointerdown', down);
       root.removeEventListener('pointermove', move);
       root.removeEventListener('pointerup', finish);
@@ -232,20 +305,37 @@ export default function LineControls({ editor }: { editor: Editor }) {
       area.removeEventListener('touchmove', slide);
       area.removeEventListener('touchend', end);
       area.removeEventListener('touchcancel', clear);
+      alive = false;
+      clearTimeout(noticeTimer);
+      surface.removeEventListener('contextmenu', blockMenu);
+      surface.removeEventListener('selectstart', blockMenu);
       window.removeEventListener('blur', clear);
     };
   }, [editor]);
 
-  return <div ref={layer} className="line-controls">
-    <div className="line-drop" hidden />
-    {rows.map((row, i) => row.node.textContent.trim() && (
-      <button key={row.pos} type="button" data-line-pos={row.pos} style={{top: row.top, height: Math.min(36, row.height)}}
-        aria-label={'Reorder line ' + (i + 1)} title="Drag to reorder or use the arrow keys"
-        aria-keyshortcuts="ArrowUp ArrowDown">
-        <svg width="16" height="16" aria-hidden="true" viewBox="0 0 16 16" fill="currentColor">
-          {[3,8,13].map(y => <g key={y}><circle cx="5.5" cy={y} r="1.35"/><circle cx="10.5" cy={y} r="1.35"/></g>)}
-        </svg>
-      </button>
-    ))}
-  </div>;
+  return <>
+    <div ref={layer} className="line-controls">
+      <div className="line-highlight" hidden />
+      <div className="line-drop" hidden />
+      {rows.map((row, i) => {
+        if (!row.node.textContent.trim()) return null;
+        const { priority, minutes } = details(row.node);
+        const label = (priority ? ', priority ' + priority : '') + (minutes ? ', ' + duration(minutes) : '');
+        return (
+          <button key={row.pos} type="button" data-line-pos={row.pos}
+            style={{top: row.top, height: Math.min(36, row.height)}}
+            aria-label={'Reorder line ' + (i + 1) + label} title="Tap for priority and time, drag to reorder"
+            aria-haspopup="dialog" aria-keyshortcuts="ArrowUp ArrowDown Enter">
+            {!!minutes && <span className="time-badge">{duration(minutes)}</span>}
+            {!!priority && <span className="rank-badge" data-rank={priority}>{priority}</span>}
+            <svg width="16" height="16" aria-hidden="true" viewBox="0 0 16 16" fill="currentColor">
+              {[3,8,13].map(y => <g key={y}><circle cx="5.5" cy={y} r="1.35"/><circle cx="10.5" cy={y} r="1.35"/></g>)}
+            </svg>
+          </button>
+        );
+      })}
+    </div>
+    {plan && <LinePlan editor={editor} row={plan} close={() => setPlan(undefined)} />}
+    {notice && <div className="line-notice" aria-live="polite">{notice}</div>}
+  </>;
 }

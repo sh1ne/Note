@@ -82,7 +82,20 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
 
   function toggleShare() {
     closePanels();
-    selection.current = editor?.state.selection ?? null;
+    // Store the document selection before releasing the native one. Otherwise
+    // the iOS edit callout floats above the send controls, even over a modal.
+    const range = editor?.state.selection ?? null;
+    selection.current = range;
+    if (editor && range && !range.empty && !showShareMenu) {
+      const native = window.getSelection();
+      const view = editor.view;
+      if (native?.anchorNode && view.dom.contains(native.anchorNode)) {
+        const copy = native.rangeCount && native.getRangeAt(0).cloneRange();
+        if (copy && CSS.highlights) CSS.highlights.set('sending-text', new Highlight(copy));
+        view.dom.blur();
+        native.removeAllRanges();
+      }
+    }
     setShowShareMenu(!showShareMenu);
   }
 
@@ -153,6 +166,7 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
   }
   const findRef = useRef<HTMLInputElement>(null);
   function closePanels() {
+    CSS.highlights?.delete('sending-text');
     clearAllHighlights(null);
     setFindQuery('');
     setShowFind(false);
@@ -163,6 +177,7 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
     window.addEventListener('online', refresh);
     window.addEventListener('offline', refresh);
     return () => {
+      CSS.highlights?.delete('sending-text');
       clearAllHighlights(null);
       window.removeEventListener('online', refresh);
       window.removeEventListener('offline', refresh);
@@ -267,7 +282,6 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
                 <path d="M19 12H5M12 19l-7-7 7-7"/>
               </svg>
             </button>
-            {editor && <HistoryActions editor={editor} />}
           </div>
           <div className="flex-1 flex items-center justify-center">
             <SyncStatus status={feedback} />
@@ -400,9 +414,8 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
                     </>
                   ) : <p className="text-sm text-text-secondary pb-3">Select text to copy or cut it to another list.</p>}
                   <button type="button" onClick={emailText}
-                    className="flex flex-col items-start justify-center w-full min-h-12 pt-2 border-t border-bg-primary">
+                    className="flex items-center justify-center w-full min-h-11 border-t border-bg-primary">
                     <span className="text-sm font-medium">{selection.current?.empty ? 'Email note' : 'Email selection'}</span>
-                    <span className="text-xs text-text-secondary">Unencrypted text only</span>
                   </button>
                 </div>
               )}
@@ -509,7 +522,7 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
         cancelText="Cancel"
       />
 
-      <div className="note-heading shrink-0 bg-bg-secondary border-b border-bg-secondary px-4 py-2">
+      <div className="note-heading shrink-0 bg-bg-secondary border-b border-bg-secondary pl-4 pr-2 py-1">
         <div className="max-w-4xl mx-auto">
           {isEditingTitle ? (
             <input
@@ -533,7 +546,7 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
               autoFocus
             />
           ) : (
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center justify-between gap-1">
             <div className="min-w-0 flex flex-col gap-0.5">
               <h1
                 className={note.tabId === 'staple' ? 'text-2xl font-bold' : 'text-2xl font-bold cursor-pointer break-all hover:text-text-secondary'}
@@ -543,7 +556,9 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
                 {note.title || 'Untitled Note'}
               </h1>
             </div>
-              <button type="button" disabled={!editor} title="Select All" className="select-body ml-auto shrink-0 text-sm font-medium px-2 rounded-lg"
+              <div className="note-actions ml-auto flex items-center shrink-0 text-sm font-medium">
+              {editor && <HistoryActions editor={editor} />}
+              <button type="button" disabled={!editor} title="Select All" className="select-body rounded-lg"
                 onMouseDown={e => e.preventDefault()}
                 onClick={() => {
                   if (!editor || editor.isDestroyed) return;
@@ -552,6 +567,7 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
                 }}>
                 Select All
               </button>
+              </div>
               {note.tabId && note.tabId !== 'staple' && (
                 <button
                   onClick={handleDelete}

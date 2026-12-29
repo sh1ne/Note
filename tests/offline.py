@@ -260,6 +260,8 @@ def editing_controls(page):
     undo=page.get_by_title('Undo',exact=True)
     redo=page.get_by_title('Redo',exact=True)
     expect(redo).to_be_disabled()
+    expect(page.locator('.note-heading .note-actions button')).to_have_text(['Undo','Redo','Select All'])
+    expect(page.locator('.notebook-header .history-action')).to_have_count(0)
     btns=[(page.get_by_title(title,exact=True),body.locator(tag)) for title,tag in
           [('Bold','strong'),('Italic','em'),('Underline','u'),('Strikethrough','s')]]
     for btn,tag in btns:
@@ -293,6 +295,7 @@ def editing_controls(page):
     assert page.evaluate('String(getSelection())')==before[:2]
     page.get_by_title('Send text',exact=True).tap()
     expect(page.get_by_text('Email selection',exact=True)).to_be_visible()
+    assert not page.evaluate("document.activeElement.isContentEditable || getSelection().toString().length>0")
     expect(page.get_by_role('button',name='Copy to Long')).to_be_visible()
     page.get_by_label('Dismiss panel').click(position={'x':5,'y':260})
     expect(body).to_have_text(before)
@@ -388,7 +391,7 @@ def extended(a,b):
     a.get_by_title('Send text').click()
     for removed in ('Copy to Clipboard','Share via App','Export as Text File'):
         expect(a.get_by_text(removed,exact=False)).to_have_count(0)
-    expect(a.get_by_text('Unencrypted text only')).to_be_visible()
+    expect(a.get_by_text('Unencrypted text only')).to_have_count(0)
     a.keyboard.press('Escape')
     print('PASS bold, italic, underline, strikethrough, checklist sync, find and minimal send menu')
     tab(a,'All Notes')
@@ -702,9 +705,14 @@ def caret_and_keyboard(page):
         assert abs(page.locator('h1').bounding_box()['y']-pinned)<1
     print('PASS formatting and title pinned above long notes while scrolling in both directions')
     assert abs(page.locator('h1').bounding_box()['y']-pinned)<1
-    for title in ['Back','Undo','Redo','Send text','Find']:
+    for title in ['Back','Send text','Find']:
         box = page.get_by_title(title,exact=True).bounding_box()
         assert 0 <= box['y'] < 58
+    heading = page.locator('.note-heading').bounding_box()
+    for title in ['Undo','Redo','Select All']:
+        box = page.get_by_title(title,exact=True).bounding_box()
+        assert heading['y'] <= box['y'] < tools_y
+        assert box['y'] + box['height'] <= tools_y + 1
     assert page.evaluate("window.scrollY===0")
     page.set_viewport_size(original)
     page.get_by_role('button',name='Create new note',exact=True).tap()
@@ -1021,6 +1029,132 @@ def new_lines(p, values):
     synced(p)
 
 
+def plan_lines(p, browser):
+    rows=p.locator('.tiptap > p')
+    grips=p.locator('[data-line-pos]')
+    sheet=p.get_by_role('dialog',name='Line details')
+    def button(label):return sheet.get_by_role('button',name=label,exact=True)
+    def edit(index,rank=None,estimate=None):
+        grips.nth(index).tap()
+        expect(sheet).to_be_visible()
+        assert sheet.evaluate('e => e.scrollWidth <= e.clientWidth && e.getBoundingClientRect().right <= innerWidth')
+        if rank: button('Priority '+str(rank)).tap()
+        if estimate: button(estimate).tap()
+        button('Done').tap()
+        expect(sheet).to_have_count(0)
+    initial=['First line','Second line','Third line','Fourth line']
+    new_lines(p,initial)
+    grips.nth(2).tap()
+    expect(sheet).to_be_visible()
+    button('Priority 10').tap()
+    slider=sheet.get_by_role('slider')
+    slider.focus()
+    p.keyboard.press('End')
+    for _ in range(6):p.keyboard.press('ArrowLeft')
+    expect(sheet.locator('output')).to_have_text('5h')
+    button('Done').tap()
+    ranked=['Third line','First line','Second line','Fourth line']
+    expect(rows).to_have_text(ranked)
+    expect(grips.first.locator('.time-badge')).to_have_text('5h')
+    expect(grips.first.locator('.rank-badge')).to_have_text('10')
+    p.get_by_title('Undo',exact=True).tap()
+    expect(rows).to_have_text(initial)
+    expect(p.locator('.time-badge')).to_have_count(0)
+    p.get_by_title('Redo',exact=True).tap()
+    expect(rows).to_have_text(ranked)
+    edit(3,7)
+    edit(3,7)
+    edit(3,estimate='15m')
+    ordered=['Third line','Fourth line','Second line','First line']
+    expect(rows).to_have_text(ordered)
+    expect(p.locator('.rank-badge')).to_have_text(['10','7','7'])
+    expect(p.locator('.time-badge')).to_have_text(['5h','15m'])
+    grips.first.tap()
+    button('Clear priority').tap()
+    button('Clear estimate').tap()
+    button('Cancel').tap()
+    expect(rows.first).to_have_attribute('data-priority','10')
+    synced(p)
+    tab(p,'Now')
+    expect(p.locator('h1')).to_have_text('Now')
+    tab(p,'Scratch')
+    expect(rows).to_have_text(ordered)
+    expect(p.locator('.time-badge')).to_have_text(['5h','15m'])
+    expect(p.locator('.rank-badge')).to_have_text(['10','7','7'])
+    select_word(p,0,10)
+    p.keyboard.press('ArrowRight')
+    p.keyboard.press('Enter')
+    p.keyboard.insert_text('New task')
+    expect(rows.nth(1)).to_have_text('New task')
+    expect(p.locator('.rank-badge')).to_have_text(['10','7','7'])
+    expect(rows.nth(1)).not_to_have_attribute('data-minutes','300')
+    synced(p)
+    print('PASS',browser,'priority, duration, stable sorting, cancel, undo, redo, reopen and clean Enter')
+    new_lines(p,['Ordinary line','', 'Section two','Buy milk'])
+    edit(2,9,'30m')
+    expect(rows).to_have_text(['Ordinary line','','Buy milk','Section two'])
+    grips.nth(1).tap()
+    button('Clear priority').tap()
+    button('Clear estimate').tap()
+    button('Done').tap()
+    expect(p.locator('.time-badge,.rank-badge')).to_have_count(0)
+    print('PASS',browser,'blank group boundaries and optional field removal')
+    new_lines(p,['First task','Check this','Call back'])
+    p.get_by_title('Select All',exact=True).tap()
+    p.get_by_title('Task List',exact=True).tap()
+    items=p.locator('.tiptap li')
+    items.last.locator('input').check()
+    edit(2,8,'4h')
+    expect(items).to_have_text(['Call back','First task','Check this'])
+    expect(items.first.locator('input')).to_be_checked()
+    expect(grips.first.locator('.rank-badge')).to_have_text('8')
+    p.get_by_title('Select All',exact=True).tap()
+    p.get_by_title('Task List',exact=True).tap()
+    expect(items).to_have_count(0)
+    synced(p)
+    print('PASS',browser,'list-item rank and estimate move with checkbox state')
+
+
+def copy_gestures(p):
+    new_lines(p,['Read mail','Call the shop','Stretch'])
+    session=p.context.new_cdp_session(p)
+    def touch(kind,coords=None):
+        session.send('Input.dispatchTouchEvent',{'type':'touch'+kind,
+                     'touchPoints':[] if not coords else [{'x':coords[0],'y':coords[1]}]})
+    def center(locator):
+        b=locator.bounding_box()
+        return (round(b['x']+b['width']/2),round(b['y']+b['height']/2))
+    row=p.locator('.tiptap > p').nth(1)
+    handle=p.locator('[data-line-pos]').nth(1)
+    lit=p.locator('.line-highlight')
+    p.evaluate('window.testCopy = null')
+    point=center(handle)
+    touch('Start',point)
+    expect(lit).to_be_visible()
+    expect(p.locator('.line-controls')).to_have_attribute('data-hold','ready')
+    assert not p.evaluate('window.testCopy')
+    touch('End')
+    expect(p.get_by_text('Line copied',exact=True)).to_be_visible()
+    assert p.evaluate('window.testCopy')=='Call the shop'
+    expect(p.locator('.task-plan')).to_have_count(0)
+    p.evaluate('window.testCopy=null')
+    x,y=center(row)
+    touch('Start',(41,y))
+    expect(p.locator('.line-controls')).to_have_attribute('data-hold','ready')
+    expect(lit).to_be_visible()
+    touch('End')
+    p.wait_for_function("window.testCopy==='Call the shop'")
+    p.evaluate('window.testCopy=null')
+    touch('Start',(41,y))
+    touch('Move',(41,y-30))
+    touch('End')
+    expect(lit).to_be_hidden()
+    assert not p.evaluate('window.testCopy')
+    expect(row).to_have_text('Call the shop')
+    session.detach()
+    print('PASS instant grip feedback, long press line and handle copy only that line, vertical movement cancels')
+
+
 def line_gestures(p, browser):
     lines=['First task', 'Read the book', 'Clean up']
     new_lines(p,lines)
@@ -1120,6 +1254,8 @@ def send_and_merge(pw, setup=False):
     try:
         sign_in(p,signup=setup)
         synced(p)
+        plan_lines(p,'chromium')
+        copy_gestures(p)
         line_gestures(p,'chromium')
         sign_in(q)
         synced(q)
@@ -1176,6 +1312,7 @@ def send_and_merge(pw, setup=False):
             try:
                 mobile=page_for(wk.new_context(viewport={'width':390,'height':844},is_mobile=True,has_touch=True))
                 sign_in(mobile)
+                plan_lines(mobile,'webkit')
                 line_gestures(mobile,'webkit')
                 new_lines(mobile,['Read mail','Call back'])
                 select_word(mobile,0,9)

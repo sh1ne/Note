@@ -15,8 +15,11 @@ A personal notebook for iPhone and desktop with offline edits, checklists, photo
 
 - **Select All** beside the title selects the note body. Select a passage and open the purple **Send text** menu. **Copy to** leaves it in place. **Cut to** moves it. Choose Now, Short or Long within this notebook. Transfers require a connection. Cut updates both notes in a single transaction. If the outcome is uncertain, check both notes before retrying.
 - Press Enter as usual. Drag the dots on the right of a paragraph to change its position. Bullets, numbered items and checkboxes can be reordered within their own list. A wrapped paragraph moves as one line.
+- Tap the six dots to set an optional priority from 1 to 10 or an estimate from 5 minutes to 8 hours. Tap an estimate shortcut or slide for finer choices. Use **Done** to save or **Cancel** to discard. Tap a selected rank again or use **Clear** to remove a value.
+- On a priority change, higher numbers move first within the list, with ties in their existing order and unranked items below. Blank paragraphs, headings and photos separate groups of plain lines. You can still drag to adjust the order. Changing the estimate alone never reorders items. No calendar is connected.
+- Hold the dots or a line of text on a touch screen until the whole line highlights. Release without dragging to copy the text. The system clipboard and email are outside the encrypted notebook. The purple menu uses a saved selection so the phone's native edit callout can close.
 - Swipe left across a text line to remove it, then tap **Undo** to put it back. Short or diagonal movements, photo lines and active text selections are excluded.
-- Mint arrows are available. Each formatting command gets a separate undo step. Opening a different note, reloading, or receiving a replacement from another device starts a fresh edit history.
+- **Undo** and **Redo** sit beside **Select All**. Available actions appear in mint. Each formatting command gets a separate undo step. Opening a different note, reloading, or receiving a replacement from another device starts a fresh edit history.
 - Hold a photo to enlarge it. Tap the photo to switch between fit and 2×, drag to pan, and use **×** or **Escape** to close.
 - Each phone navigation target is 58 pixels tall. The 17-pixel strip above the targets ignores taps. The plus sign flashes mint when pressed, and the new note takes the active tab.
 
