@@ -1,4 +1,4 @@
-name: Check packaged Noter layout
+name: Test Noter with bundled browsers
 on:
   push:
     branches: [checks/wrapped-tasks-c078d62]
@@ -7,9 +7,14 @@ permissions:
   contents: read
 
 jobs:
-  layout:
-    runs-on: ubuntu-latest
-    timeout-minutes: 8
+  ui:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      NEXT_TELEMETRY_DISABLED: 1
+      NOTER_LOCAL_TEST: 1
+      NOTER_TEST_WEBKIT: 1
+      WRANGLER_SEND_METRICS: 'false'
     steps:
       - uses: actions/checkout@v6
         with:
@@ -33,16 +38,16 @@ jobs:
           test -f out/_redirects
           test -f out/_routes.json
           grep -rFql 'c078d623d9bcd794ef0160f489c8fc4bebf25ce9' out/_next/static
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
-      - name: Get layout engines
+      - name: Prepare Chromium and WebKit
+        timeout-minutes: 4
         run: |
-          python3 -m pip install playwright
-          python3 -m playwright install --with-deps chromium webkit
+          docker build -t noter-browsers - <<'DOCKER'
+          FROM mcr.microsoft.com/playwright/python:v1.56.0-noble
+          RUN pip install --no-cache-dir playwright==1.56.0
+          DOCKER
       - name: Exercise the packaged CSS with long text and all slider labels
         run: |
-          python3 - <<'PY'
+          docker run --rm -i --network none --shm-size=1g -v "$PWD:/repo:ro" -w /repo noter-browsers python3 - <<'PY'
           import re
           from pathlib import Path
           from playwright.sync_api import sync_playwright
@@ -89,3 +94,40 @@ jobs:
                       print("PASS",engine.name,width,count,"wrap and badge cases")
                   browser.close()
           PY
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 25
+      - name: Install emulator CLIs
+        timeout-minutes: 4
+        run: |
+          npm install --prefix "$RUNNER_TEMP/tools" --no-audit --no-fund firebase-tools@15 wrangler@4
+          echo "FIREBASE_TEST_BIN=$RUNNER_TEMP/tools/node_modules/.bin/firebase" >> "$GITHUB_ENV"
+          echo "PAGES_TEST_BIN=$RUNNER_TEMP/tools/node_modules/.bin/wrangler" >> "$GITHUB_ENV"
+      - name: Prepare fresh emulator build
+        run: |
+          mv out "$RUNNER_TEMP/packaged"
+          sed -n '/^NEXT_PUBLIC_FIREBASE_/p' tests/README.md >> "$GITHUB_ENV"
+          npm ci --no-audit --no-fund
+      - run: npm run build:cloudflare
+      - name: Run the unmodified browser suite in the test container
+        run: |
+          cat > "$RUNNER_TEMP/playwright.sh" <<'SH'
+          set -eu
+          export TEST_BROWSER=$(python3 - <<'PY'
+          from playwright.sync_api import sync_playwright
+          with sync_playwright() as pw:
+              print(pw.chromium.executable_path)
+          PY
+          )
+          exec python3 -u tests/offline.py
+          SH
+          sed -i '/^python3 -u tests\/offline\.py$/d' tests/run.sh
+          cat >> tests/run.sh <<'SH'
+          docker run --rm --network host --shm-size=1g -e NOTER_TEST_WEBKIT -v "$PWD/tests:/repo/tests:ro" -v "$RUNNER_TEMP/playwright.sh:/run-browser.sh:ro" -w /repo noter-browsers bash /run-browser.sh
+          SH
+          bash tests/emulators.sh
