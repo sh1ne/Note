@@ -65,6 +65,15 @@ def verify(path):
 
 
 if __name__ == "__main__":
+    with TemporaryDirectory() as folder:
+        output = Path(folder, "response")
+        code = subprocess.check_output([
+            "curl", "-q", "-sS", "--max-time", "20", "--proto", "=https", "-o", str(output),
+            "-w", "%{http_code}", ORIGIN + "/api/backup"
+        ], text=True)
+        if code != "401" or output.read_bytes() != b"{}":
+            raise ValueError("Signed-out backup requests must be denied")
+        print("PASS /api/backup signed out")
     routes = ["/", "/base/now", "/notebook", "/login", "/signup", *("/" + f for f in FILES)]
     with ThreadPoolExecutor(max_workers=4) as pool:
         for route in pool.map(verify, routes):

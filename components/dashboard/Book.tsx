@@ -5,6 +5,7 @@ import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { auth, db } from '@/lib/firebase/config';
 import { getNotebookBySlug, readNote } from '@/lib/firebase/firestore';
 import { cacheRemote, getAllNotesLocally, getNotebookBySlugLocally } from '@/lib/utils/localStorage';
+import { useAutomaticBackup } from '@/lib/firebase/automaticBackup';
 import { changeTrash } from '@/lib/firebase/trash';
 import { Note } from '@/lib/types';
 
@@ -12,7 +13,7 @@ import ErrorMessage from '@/components/common/ErrorMessage';
 import LoadingSpinner from '@/components/common/LoadingSpinner';
 
 type BookData = { notebookId: string; notes: Note[]; fresh: boolean };
-type Actions = { moving: boolean; moved: number; moveToTrash: (notes: Note[]) => Promise<boolean> };
+type Actions = { history?: ReturnType<typeof useAutomaticBackup>; moving: boolean; moved: number; moveToTrash: (notes: Note[]) => Promise<boolean> };
 const BookContext = createContext<BookData & Actions>({notebookId: '', notes: [], fresh: false,
   moving: false, moved: 0, moveToTrash: async () => false});
 export const useBook = () => useContext(BookContext);
@@ -23,6 +24,7 @@ export default function Book({ uid, slug, children }: {
   const [book, setBook] = useState<BookData>();
   const [conflict, setConflict] = useState('');
   const [error, setError] = useState('');
+  const history = useAutomaticBackup(uid, !!book?.fresh && !error, book?.notes);
   const [attempt, restart] = useState(0);
   useEffect(() => {
     if (book || error) return;
@@ -35,6 +37,12 @@ export default function Book({ uid, slug, children }: {
     let epoch = 0;
     let notebookId = '';
     let fresh = false;
+    let sequence = 0;
+    function unverified() {
+      sequence++;
+      fresh = false;
+      setBook(prev => prev?.fresh ? { ...prev, fresh: false } : prev);
+    }
     let knownIds: Set<string> | undefined;
     async function local(ticket = epoch) {
       if (!notebookId) return;
@@ -47,6 +55,7 @@ export default function Book({ uid, slug, children }: {
     }
     async function start() {
       const ticket = ++epoch;
+      unverified();
       stop?.();
       const cached = await getNotebookBySlugLocally(uid, slug);
       if (!alive || ticket !== epoch) return;
@@ -68,10 +77,14 @@ export default function Book({ uid, slug, children }: {
       const q = query(collection(db, 'noterNotes'), where('userId', '==', uid),
         where('notebookId', '==', notebook.id), where('deletedAt', '==', null));
       stop = onSnapshot(q, {includeMetadataChanges: true}, snapshot => {
-        if (!alive || auth.currentUser?.uid !== uid || ticket !== epoch ||
-            snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return;
+        if (!alive || auth.currentUser?.uid !== uid || ticket !== epoch) return;
+        if (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) {
+          unverified();
+          return;
+        }
+        const serial = ++sequence;
         void Promise.resolve().then(()=>cacheRemote(snapshot.docs.map(readNote), uid, notebook.id, true)).then(notes => {
-          if (!alive || ticket !== epoch) return;
+          if (!alive || ticket !== epoch || serial !== sequence) return;
           knownIds = new Set(notes.map(n => n.id));
           fresh = true;
           setBook({ notebookId: notebook.id, notes, fresh });
@@ -83,7 +96,7 @@ export default function Book({ uid, slug, children }: {
     function disconnect() {
       epoch++;
       stop?.();
-      fresh = false;
+      unverified();
       void local().catch(failed);
     }
     function saved(event: Event) {
@@ -145,7 +158,7 @@ export default function Book({ uid, slug, children }: {
   }
   const retry = () => { setError(''); restart(x => x + 1); };
   if (!book) return error ? <ErrorMessage message={error} onRetry={retry} /> : <LoadingSpinner message="Opening notebook…" />;
-  return <BookContext.Provider value={{...book, fresh: book.fresh && !error, moving, moved, moveToTrash}}>
+  return <BookContext.Provider value={{...book, history, fresh: book.fresh && !error, moving, moved, moveToTrash}}>
     <div className="book-frame">
     {moveFailed && <div role="alert" className="p-3 bg-red-900 text-white">
       Could not confirm every deletion. Check your connection, All Notes and Trash before trying again.

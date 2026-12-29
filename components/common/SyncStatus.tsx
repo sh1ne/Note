@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { getDB } from '@/lib/utils/localStorage';
 
 // Off the editor, follow the device queue, including uploads continuing after a tab switch.
-export function usePendingSync() {
+export function usePendingSync(fresh: boolean) {
   const [online, setOnline] = useState(navigator.onLine);
   const [count, setCount] = useState<number | null>(null);
   const [failed, setFailed] = useState(false);
@@ -40,20 +40,33 @@ export function usePendingSync() {
     };
   }, []);
   const status = !online
-    ? 'Offline'
+    ? count
+      ? 'Saved here · Offline'
+      : 'Offline'
     : failed
-      ? 'Retrying'
+      ? 'Sync retrying'
       : count === null
         ? 'Checking'
         : count
-          ? 'Syncing…'
-          : 'Synced: Firebase';
+          ? 'Sync pending'
+          : fresh
+            ? 'Synced: Firebase'
+            : 'Checking';
   return { online, status };
 }
 
 export default function SyncStatus({ status }: { status: string }) {
   const saved = status === 'Synced: Firebase';
-  const warn = ['Not saved', 'Retrying', 'Offline', 'On device', 'Check connection'].includes(status);
+  const dot =
+    status === 'Not saved'
+      ? 'bg-red-500'
+      : status.startsWith('Saving')
+        ? 'bg-violet-400'
+        : status === 'Sync pending'
+          ? 'bg-sky-400 motion-safe:animate-pulse'
+          : status === 'Checking'
+            ? 'bg-gray-400'
+            : 'bg-amber-500';
   return (
     <span
       role="status"
@@ -78,13 +91,7 @@ export default function SyncStatus({ status }: { status: string }) {
           />
         </svg>
       ) : (
-        <span
-          aria-hidden="true"
-          className={
-            'shrink-0 h-2 w-2 rounded-full ' +
-            (warn ? 'bg-amber-500' : 'bg-sky-400 motion-safe:animate-pulse')
-          }
-        />
+        <span aria-hidden="true" className={'shrink-0 h-2 w-2 rounded-full ' + dot} />
       )}
       {status}
     </span>

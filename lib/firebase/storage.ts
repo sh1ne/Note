@@ -74,7 +74,7 @@ export async function pictureURL(id: string) {
   return URL.createObjectURL(new Blob([Uint8Array.from(bytes)], { type: 'image/jpeg' }));
 }
 
-export async function backup(data: { userId: string; notebooks: { notes: Note[] }[]; pending: {data: Note}[]; exportDate: string; version: string }) {
+export async function backup(data: { userId: string; notebooks: { notes: Note[] }[]; pending: {data: Note}[]; exportDate: string; version: string }, automatic = false) {
   const { uid, header } = current();
   const pictures: Record<string, string> = {};
   const missing: string[] = [];
@@ -84,12 +84,15 @@ export async function backup(data: { userId: string; notebooks: { notes: Note[] 
   );
   for (const id of ids) {
     try {
-      pictures[id] = await pictureBox(id);
+      const box = await pictureBox(id);
+      if (automatic) openBytes('photo:' + id, box);
+      pictures[id] = box;
     } catch {
       missing.push(id);
     }
   }
   if (!unlocked(uid) || uid !== data.userId) throw Error('Locked');
+  if (automatic && missing.length) throw Error('Missing pictures');
   if (missing.length && !confirm('Some pictures are unavailable. Save a partial backup?'))
     throw Error('Cancelled');
   return { format: 'noter-1', uid, header, box: seal('export', { ...data, pictures, missing }) };

@@ -174,11 +174,13 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
   if (isDeleting) return <LoadingSpinner message="Moving to Trash…" />;
 
   const feedback = status === 'Not saved' ? status :
-    !isOnline ? (status === 'Saving' ? 'Saving…' : 'On device') :
-    uploads > 0 ? 'Saving photo…' :
-    status === 'On device' ? 'Syncing…' :
+    isEditingTitle && titleValue !== note.title ? 'Editing title' :
     status === 'Saving' ? 'Saving…' :
-    status === 'Synced' ? 'Synced: Firebase' : status;
+    uploads > 0 ? (isOnline ? 'Saving photo…' : 'Photo pending') :
+    !isOnline ? 'Saved here · Offline' :
+    status === 'Pending' ? 'Sync pending' :
+    status === 'Retrying' ? 'Sync retrying' :
+    status === 'Synced' && fresh ? 'Synced: Firebase' : 'Checking';
 
   return (
     <div className="editor-shell bg-bg-primary text-text-primary">
@@ -187,8 +189,8 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
           Unable to save. Keep this tab open and copy your text.
           <button className="underline ml-3" onClick={retry}>Retry</button>
         </div>
-      ) : !isOnline && (
-        <p className="p-2 text-center text-xs text-amber-200">Offline · Changes will sync when connected</p>
+      ) : !isOnline && status !== 'Saving' && !isEditingTitle && (
+        <p className="p-2 text-center text-xs text-amber-200">Keep Noter open when you reconnect to sync with Firebase.</p>
       )}
       {/* Header Bar */}
       <div className={`relative shrink-0 notebook-header bg-bg-primary border-b border-bg-secondary ${showFind || showShareMenu ? 'z-[60]' : 'z-20'}`}>

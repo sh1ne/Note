@@ -15,9 +15,8 @@ export default function NotebookPage() {
   const notebookSlug = location.pathname.split('/')[1];
   const { user } = useAuth();
   const { notebookId, notes: all, moving, moved, fresh } = useBook();
-  const { online, status } = usePendingSync();
-  const feedback = !online ? 'Offline' : moving ? 'Moving to Trash…' :
-    !fresh && status === 'Synced: Firebase' ? 'Checking' : status;
+  const { status } = usePendingSync(fresh);
+  const feedback = moving ? 'Moving to Trash…' : status;
   const [showSearch, setShowSearch] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const { tabs, getTabById } = useTabs({notebookId});

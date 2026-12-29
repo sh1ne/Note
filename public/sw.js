@@ -30,7 +30,7 @@ self.addEventListener('activate', event => {
 self.addEventListener('fetch', event => {
   const request = event.request;
   const url = new URL(request.url);
-  if (request.method !== 'GET' || url.origin !== location.origin) return;
+  if (url.pathname.startsWith('/api/') || request.method !== 'GET' || url.origin !== location.origin) return;
   if (url.pathname === '/recover.html' || url.pathname === '/recover') {
     // Pages canonicalizes /recover.html to /recover. A cached redirected
     // response cannot be replayed directly to a navigation or download.

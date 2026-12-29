@@ -47,3 +47,5 @@ for (const file of ['index.html', 'base/now.html', 'login.html', 'notebook.html'
 const manifest = JSON.parse(await readFile('out/manifest.json', 'utf8'));
 if (manifest.start_url !== '/base/now') throw Error('Unexpected Noter shortcut.');
 console.log('Cloudflare Pages output verified in out/');
+await copyFile('cloudflare/_worker.js', 'out/_worker.js');
+await writeFile('out/_routes.json', JSON.stringify({version: 1, include: ['/api/backup'], exclude: []}));

@@ -8,15 +8,20 @@ if [[ -n "${PAGES_TEST_BIN:-}" ]]; then
   cp -R out/. "$testdir/"
   sed -i.bak 's|connect-src |connect-src http://127.0.0.1:8080 http://127.0.0.1:9099 |' "$testdir/_headers"
   rm "$testdir/_headers.bak"
-  "$PAGES_TEST_BIN" pages dev "$testdir" --ip 127.0.0.1 --port 3111 --compatibility-date 2026-01-01 &
+  # Only the throwaway test copy can talk to emulator Auth and Firestore.
+  sed -i.bak 's|note-3cc91|demo-note|g;s|https://firestore.googleapis.com|http://127.0.0.1:8080|g' "$testdir/_worker.js"
+  rm "$testdir/_worker.js.bak"
+  state=$(mktemp -d)
+  "$PAGES_TEST_BIN" pages dev "$testdir" --kv NOTER_BACKUPS --persist-to "$state" --ip 127.0.0.1 --port 3111 --compatibility-date 2026-01-01 &
 else
   node node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3111 > /dev/null &
 fi
 server=$!
-trap 'kill "$server" 2>/dev/null || true; if [[ -n "${testdir:-}" ]]; then rm -rf "$testdir"; fi' EXIT
+trap 'kill "$server" 2>/dev/null || true; if [[ -n "${testdir:-}" ]]; then rm -rf "$testdir" "$state"; fi' EXIT
 for n in {1..60}; do if curl -sf http://127.0.0.1:3111/login >/dev/null; then break; fi; sleep 0.5; done
 if [[ -n "${PAGES_TEST_BIN:-}" ]]; then
   curl -fsSI http://127.0.0.1:3111/base/now | grep -i 'x-noter-host: cloudflare-pages'
 fi
+node tests/backup.mjs
 node tests/permissions.cjs
 python3 -u tests/offline.py

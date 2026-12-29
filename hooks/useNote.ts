@@ -5,7 +5,7 @@ import { isPending, matches, writeDraft } from '@/lib/utils/localStorage';
 import { syncNow } from '@/lib/firebase/noteSync';
 import { extractImageUrls } from '@/lib/utils/imageHelpers';
 
-type Status = 'Checking' | 'Saving' | 'On device' | 'Synced' | 'Retrying' | 'Not saved';
+type Status = 'Checking' | 'Saving' | 'Pending' | 'Synced' | 'Retrying' | 'Not saved';
 
 // Mounted once per note. Only network writes are debounced.
 export function useNote(initial: Note, fresh: boolean) {
@@ -25,14 +25,14 @@ export function useNote(initial: Note, fresh: boolean) {
       if (incoming.id !== before.id || writing.current || failed.current) return;
       const pending = await isPending(incoming.id);
       if (!active || current.current !== before || writing.current || failed.current) return;
-      if (pending) { setStatus('On device'); return; }
+      if (pending) { setStatus('Pending'); return; }
       if ((incoming.revision || 0) < (before.revision || 0)) return;
       if (!matches(before, incoming) && before.content !== incoming.content) {
         editor.current?.commands.setContent(incoming.content, false);
       }
       current.current = incoming;
       setNote(incoming);
-      setStatus(verified ? 'Synced' : navigator.onLine ? 'Checking' : 'On device');
+      setStatus(verified ? 'Synced' : navigator.onLine ? 'Checking' : 'Pending');
     };
     void receive(initial, fresh).catch(() => setStatus('Not saved'));
     const synced = (e: Event) => {
@@ -41,11 +41,11 @@ export function useNote(initial: Note, fresh: boolean) {
     };
     const retry = (e: Event) => {
       const id = (e as CustomEvent).detail?.noteId;
-      if ((!id || id === initial.id) && !failed.current) setStatus('Retrying');
+      if ((!id || id === initial.id) && !failed.current && !writing.current) setStatus('Retrying');
     };
     const sending = (e: Event) => {
       if ((e as CustomEvent).detail?.noteId === initial.id && !failed.current && !writing.current)
-        setStatus('On device');
+        setStatus('Pending');
     };
     window.addEventListener('note-syncing', sending);
     window.addEventListener('note-synced', synced);
@@ -68,7 +68,7 @@ export function useNote(initial: Note, fresh: boolean) {
     const request = writeDraft(next, before).then(() => {
       if (current.current === next) {
         writing.current = failed.current = false;
-        setStatus('On device');
+        setStatus('Pending');
       }
       return true;
     }, () => {

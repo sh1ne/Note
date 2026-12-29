@@ -1,6 +1,5 @@
 'use client';
 
-import { Selection } from '@tiptap/pm/state';
 import { revealCaret, useEditorViewport, useTextTap } from './viewport';
 import { useEditor, EditorContent } from '@tiptap/react';
 import { useEffect } from 'react';
@@ -135,21 +134,7 @@ export default function RichTextEditor({
   return (
     <div className="editor-document bg-bg-primary text-text-primary" data-content-font-size>
       <EditorToolbar editor={editor} />
-      <div className="writing-surface p-4"
-        onMouseDown={event => {
-          if (event.target === event.currentTarget) event.preventDefault();
-        }}
-        onClick={event => {
-          // Only the empty area outside the document appends. Text taps,
-          // selections, checkboxes and images retain native hit testing.
-          if (event.target !== event.currentTarget || editor.isDestroyed) return;
-          const view = editor.view;
-          if (event.clientY < view.dom.getBoundingClientRect().bottom) return;
-          view.dispatch(view.state.tr.setSelection(Selection.atEnd(view.state.doc)));
-          view.dom.focus({ preventScroll: true });
-          view.focus();
-          revealCaret(view);
-        }}>
+      <div className="writing-surface p-4">
         <EditorContent editor={editor} />
       </div>
       <style jsx global>{`

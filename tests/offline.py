@@ -95,6 +95,37 @@ def photos(page,count):
     page.wait_for_function('''count=>{const nodes=[...document.querySelectorAll('.tiptap img:not(.ProseMirror-separator)')];
       return nodes.length===count && nodes.every(img=>img.complete && img.naturalWidth>0 && img.src.startsWith("blob:"))}''',arg=count)
 
+def automatic_backup(page):
+    if not os.getenv('PAGES_TEST_BIN'):
+        return
+    api=URL+'/api/backup'
+    assert page.request.get(api).status==401
+    assert page.request.post(api,data={}).status==401
+    assert page.request.delete(api).status==405
+    assert page.request.get(api,headers={'Origin':'https://example.test'}).status==403
+    token=page.request.post('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo-key',
+        data={'email':'second@example.test','password':password,'returnSecureToken':True}).json()['idToken']
+    other={'Authorization':'Bearer '+token}
+    assert page.request.get(api, headers=other).status==401
+    assert page.request.post(api, headers=other, data={}).status==401
+    page.goto(URL+'/base/now')
+    unlock(page)
+    synced(page)
+    tab(page,'More')
+    page.locator('summary').filter(has_text='Backups').click()
+    latest=page.locator('summary').filter(has_text='Last backup')
+    expect(latest).to_be_visible()
+    latest.click()
+    with page.expect_download() as download:
+        page.get_by_role('button',name='Download ·').first.click()
+    raw=download.value.path().read_text()
+    assert 'Belongs only' not in raw and phrase not in raw and 'noter-photo:' not in raw
+    exported=decode_backup(page,json.loads(raw))
+    assert len(exported['pictures'])==4 and not exported['missing']
+    assert not exported['pending'] and exported['notebooks']
+    assert all(not n.get('deletedAt') for book in exported['notebooks'] for n in book['notes'])
+    print('PASS automatic Cloudflare backup, authenticated recovery, four photos, guest and second account denied')
+
 def extended(a,b):
     import base64
     image = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=')
@@ -155,6 +186,7 @@ def extended(a,b):
     expect(reader.locator('#reader')).to_be_visible()
     reader.close()
     print('PASS Web Crypto and the standalone backup reader recovered four encrypted pictures')
+    automatic_backup(b)
     tab(a,'Short')
     replace(a,'Format this line')
     a.keyboard.press('Control+a')
@@ -323,6 +355,15 @@ def extended(a,b):
 
 
 
+def idle_lock(page):
+    expect(page.get_by_text('Lock notes',exact=True)).to_have_count(0)
+    page.evaluate("""() => {
+       const original = Date.now;
+       Date.now = () => original()+301000;
+       document.dispatchEvent(new Event('visibilitychange'));
+       Date.now = original;
+    }""")
+
 def mobile_layout(page):
     expect(page.locator('time')).to_have_count(0)
     expect(page.locator('nav button')).to_have_count(7)
@@ -330,8 +371,8 @@ def mobile_layout(page):
     for width in (320, 375, 390, 430):
         page.set_viewport_size({'width':width,'height':812})
         boxes = page.locator('nav button').evaluate_all('els=>els.map(el=>el.getBoundingClientRect().toJSON())')
-        assert boxes[0]['left'] >= 5 and boxes[-1]['right'] <= width-5
-        assert all(x['height'] >= 44 and x['bottom'] <= 811 for x in boxes)
+        assert abs(boxes[0]['left']) < 1 and abs(boxes[-1]['right'] - width) < 1
+        assert all(x['height'] >= 44 and abs(x['bottom'] - 812) < 1 for x in boxes)
         assert page.locator('nav').bounding_box()['height'] <= 51
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
     page.set_viewport_size(original)
@@ -358,11 +399,16 @@ def caret_and_keyboard(page):
     top=editor.bounding_box()['y']
     def tap_bottom():
         box=surface.bounding_box()
-        page.touchscreen.tap(int(box['width']*0.65),int(box['y']+box['height']-32))
+        page.touchscreen.tap(int(box['width']*0.65),int(box['y']+box['height']-3))
         assert page.evaluate("document.activeElement.isContentEditable")
+    for fraction in [0.3, 0.55, 0.8, 0.98]:
+        box=surface.bounding_box()
+        page.touchscreen.tap(int(box['width']*0.35), int(box['y']+box['height']*fraction))
+        assert page.evaluate("document.activeElement.isContentEditable")
+        editor.evaluate('e=>e.blur()')
     tap_bottom()
     page.keyboard.type('ABCD1234')
-    expect(async_status).to_have_text('Syncing…')
+    expect(async_status).to_have_text('Sync pending')
     synced(page)
     assert abs(editor.bounding_box()['y']-top)<2
     # A click below text must append without a stray newline or another draft.
@@ -381,6 +427,30 @@ def caret_and_keyboard(page):
     page.touchscreen.tap(round(x),round(y))
     page.keyboard.type('X')
     expect(editor).to_have_text('ABCDX1234Z')
+    # Simulate WebKit panning the visual viewport after focus, without
+    # resizing the layout viewport or emitting a second focus event.
+    page.evaluate("""() => {
+      Object.defineProperties(visualViewport, {
+        height: {value: 395, configurable: true},
+        offsetTop: {value: 91, configurable: true}
+      });
+      visualViewport.dispatchEvent(new Event('resize'));
+    }""")
+    page.wait_for_function("()=>document.querySelector('.book-frame').classList.contains('keyboard-up')")
+    expect(page.locator('nav')).to_be_hidden()
+    for offset in [91, 133, 17]:
+        page.evaluate("""y => {
+          Object.defineProperty(visualViewport,'offsetTop',{value:y,configurable:true});
+          window.dispatchEvent(new Event('scroll'));
+        }""",offset)
+        page.wait_for_function("y=>Math.abs(document.querySelector('.notebook-header').getBoundingClientRect().top-y)<2",arg=offset)
+        assert abs(editor.bounding_box()['y']-top-offset)<2
+    page.evaluate("""() => {
+      delete visualViewport.height;
+      delete visualViewport.offsetTop;
+      visualViewport.dispatchEvent(new Event('resize'));
+    }""")
+    expect(page.locator('nav')).to_be_visible()
     page.set_viewport_size({'width':390, 'height':410})
     page.wait_for_function("()=>Math.abs(document.querySelector('.book-frame').getBoundingClientRect().height-410)<2")
     assert abs(editor.bounding_box()['y']-top)<2
@@ -405,6 +475,11 @@ def webkit_smoke(pw):
     browser=pw.webkit.launch()
     ctx=browser.new_context(viewport={'width':390,'height':844},is_mobile=True,has_touch=True)
     p=page_for(ctx)
+    uploads=[]
+    def observe_archive(response):
+        if response.url == URL+'/api/backup' and response.request.method == 'POST':
+            uploads.append(response.status)
+    ctx.on('response',observe_archive)
     try:
         sign_in(p)
         synced(p)
@@ -455,10 +530,13 @@ def webkit_smoke(pw):
         caret_and_keyboard(p)
         tab(p,'More')
         expect(p.get_by_text('Delete All Notes')).to_have_count(0)
-        expect(p.locator('summary')).to_have_count(3)
-        p.get_by_text('Lock notes',exact=True).tap()
+        expect(p.locator('.more-item > summary')).to_have_count(3)
+        idle_lock(p)
         expect(p.locator('[name=phrase]')).to_be_visible()
         expect(p.locator('nav')).to_have_count(0)
+        if os.getenv('PAGES_TEST_BIN'):
+            assert uploads and all(code in (200,201) for code in uploads), uploads
+            print('PASS WebKit same-origin encrypted backup upload')
         assert not errors, errors
         print('PASS WebKit More and lock')
     except Exception:
@@ -511,7 +589,7 @@ def run(pw, profile):
         expect(b.locator('h1')).to_have_text('Long-term')
         tab(b, 'Now')
         expect(b.locator('.tiptap')).to_have_text('Offline text.')
-        expect(b.get_by_role('status').first).to_have_text('On device')
+        expect(b.get_by_role('status').first).to_have_text('Saved here · Offline')
         assert len(stored(b, 'syncQueue')) == 1
         print('PASS offline navigation to previously unopened notes')
         phone.close()
@@ -527,7 +605,7 @@ def run(pw, profile):
         b.locator('input[type=text]').first.fill('Travel list')
         b.locator('input[type=text]').first.press('Enter')
         expect(b.locator('h1')).to_have_text('Travel list')
-        expect(b.get_by_role('status').first).to_have_text('On device')
+        expect(b.get_by_role('status').first).to_have_text('Saved here · Offline')
         b.reload()
         unlock(b)
         expect(b.locator('.tiptap')).to_have_text('Made offline!')
@@ -551,7 +629,7 @@ def run(pw, profile):
         print('PASS queued notes reached second device with no duplicate')
         phone.set_offline(True)
         replace(b, 'Unsynced edit from phone')
-        expect(b.get_by_role('status').first).to_have_text('On device')
+        expect(b.get_by_role('status').first).to_have_text('Saved here · Offline')
         replace(a, 'Desktop changed the original')
         synced(a)
         phone.set_offline(False)
@@ -569,7 +647,7 @@ def run(pw, profile):
         expect(b.locator('h1')).to_have_text('Scratch')
         expect(b.locator('.tiptap')).to_have_text('Desktop -> phone')
         replace(b, 'Keep my latest sentence')
-        expect(b.get_by_role('status').first).to_have_text('On device')
+        expect(b.get_by_role('status').first).to_have_text('Saved here · Offline')
         tab(b, 'More')
         b.locator('summary').filter(has_text='Backups').click()
         expect(b.get_by_text('Download Backup', exact=True)).to_be_visible()
@@ -616,12 +694,12 @@ def run(pw, profile):
         print('PASS edit arriving while an older upload is in flight')
         phone.set_offline(True)
         replace(b, 'Belongs only to the first account')
-        expect(b.get_by_role('status').first).to_have_text('On device')
+        expect(b.get_by_role('status').first).to_have_text('Saved here · Offline')
         phone.set_offline(False)
         synced(b)
         expect(a.locator('.tiptap')).to_have_text('Belongs only to the first account')
         tab(b,'More')
-        b.get_by_text('Lock notes',exact=True).click()
+        idle_lock(b)
         expect(b.locator('.tiptap')).to_have_count(0)
         unlock(b,wrong=True)
         b.get_by_text('Sign Out',exact=True).click()
@@ -631,10 +709,11 @@ def run(pw, profile):
         expect(b.locator('p[role=alert]')).to_contain_text('not enabled')
         expect(b.locator('.tiptap')).to_have_count(0)
         b.get_by_text('Sign Out',exact=True).click()
+        expect(b.locator("#email")).to_be_visible()
         sign_in(b)
         tab(b,'Now')
         expect(b.locator('.tiptap')).to_have_text('Belongs only to the first account')
-        print('PASS manual lock, wrong passphrase, second account denied and original account recovery')
+        print('PASS idle lock, wrong passphrase, second account denied and original account recovery')
         extended(a,b)
         assert not errors, errors
     except Exception:

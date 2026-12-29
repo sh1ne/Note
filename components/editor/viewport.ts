@@ -1,4 +1,4 @@
-import { TextSelection } from '@tiptap/pm/state';
+import { Selection, TextSelection } from '@tiptap/pm/state';
 import { useEffect } from 'react';
 import type { Editor } from '@tiptap/react';
 import type { EditorView } from '@tiptap/pm/view';
@@ -23,29 +23,64 @@ export function useEditorViewport(editor: Editor | null) {
     if (!viewport || !editor || editor.isDestroyed) return;
     const frame = editor.view.dom.closest<HTMLElement>('.book-frame');
     if (!frame) return;
+    // WebKit can pan the layout viewport *after* the keyboard resize. Anchor
+    // the frame to the visible viewport and leave the note's scrollTop alone.
     let tick = 0;
+    let settling: number[] = [];
     const update = () => {
-      cancelAnimationFrame(tick);
+      if (tick) return;
       tick = requestAnimationFrame(() => {
+        tick = 0;
         if (editor.isDestroyed || Math.abs(viewport.scale - 1) > 0.01) return;
+        if (window.scrollY || window.scrollX) window.scrollTo(0, 0);
         frame.style.setProperty('--visible-height', viewport.height + 'px');
         frame.style.setProperty('--visible-top', Math.max(0, viewport.offsetTop) + 'px');
-        frame.classList.toggle('keyboard-up', window.innerHeight - viewport.height > 120);
+        frame.classList.toggle('keyboard-up', window.innerHeight - viewport.height > 100);
         revealCaret(editor.view);
       });
     };
+    const focusChanged = () => {
+      update();
+      settling.forEach(clearTimeout);
+      settling = [80, 240, 450, 750].map((delay) => window.setTimeout(update, delay));
+    };
     update();
-    viewport.addEventListener('resize', update);
-    viewport.addEventListener('scroll', update);
+    for (const target of [window, viewport]) {
+      target.addEventListener('resize', update);
+      target.addEventListener('scroll', update);
+    }
+    frame.addEventListener('focusin', focusChanged);
+    frame.addEventListener('focusout', focusChanged);
+    frame.addEventListener('input', update);
     return () => {
       cancelAnimationFrame(tick);
-      viewport.removeEventListener('resize', update);
-      viewport.removeEventListener('scroll', update);
+      settling.forEach(clearTimeout);
+      for (const target of [window, viewport]) {
+        target.removeEventListener('resize', update);
+        target.removeEventListener('scroll', update);
+      }
+      frame.removeEventListener('focusin', focusChanged);
+      frame.removeEventListener('focusout', focusChanged);
+      frame.removeEventListener('input', update);
       frame.style.removeProperty('--visible-height');
       frame.style.removeProperty('--visible-top');
       frame.classList.remove('keyboard-up');
     };
   }, [editor]);
+}
+
+// The whole writing surface is a tap target, including the space below the
+// contenteditable. Focus during the gesture itself so iOS can open the keyboard.
+function belowText(view: EditorView, y: number) {
+  const last = view.dom.lastElementChild || view.dom;
+  return y >= last.getBoundingClientRect().bottom;
+}
+
+function place(view: EditorView, selection: Selection) {
+  view.dispatch(view.state.tr.setSelection(selection));
+  view.dom.focus({ preventScroll: true });
+  view.focus();
+  revealCaret(view);
 }
 
 // iOS can snap a tap to the end of a word. Resolve only a stationary, short
@@ -55,6 +90,23 @@ export function useTextTap(editor: Editor | null) {
     if (!editor || editor.isDestroyed) return;
     const view = editor.view;
     const area = view.dom;
+    const surface = area.closest<HTMLElement>('.writing-surface');
+    if (!surface) return;
+    const control = (target: EventTarget | null) =>
+      !(target instanceof Element) ||
+      !!target.closest('button, a, img, input, label, [contenteditable=false]');
+    const mouse = (event: MouseEvent) => {
+      if (
+        event.button !== 0 ||
+        event.defaultPrevented ||
+        control(event.target) ||
+        view.composing ||
+        !belowText(view, event.clientY)
+      )
+        return;
+      event.preventDefault();
+      place(view, Selection.atEnd(view.state.doc));
+    };
     let start: { x: number; y: number; time: number } | undefined;
     let lastTap = 0;
     const down = (event: TouchEvent) => {
@@ -69,24 +121,23 @@ export function useTextTap(editor: Editor | null) {
       start = undefined;
       if (
         !point ||
-        !event.cancelable ||
         event.defaultPrevented ||
         event.touches.length ||
         event.timeStamp - point.time > 350 ||
-        view.composing ||
-        !view.state.selection.empty
+        view.composing
       )
         return;
-      const target = event.target;
-      if (
-        !(target instanceof Element) ||
-        target.closest('button, a, img, input, label, [contenteditable=false]')
-      )
-        return;
+      if (control(event.target)) return;
       const touch = event.changedTouches[0];
       const x = touch.clientX,
         y = touch.clientY;
       if (Math.hypot(x - point.x, y - point.y) > 8) return;
+      if (belowText(view, y)) {
+        if (event.cancelable) event.preventDefault();
+        place(view, Selection.atEnd(view.state.doc));
+        return;
+      }
+      if (!event.cancelable || !view.state.selection.empty) return;
       const previous = lastTap;
       lastTap = event.timeStamp;
       if (previous && lastTap - previous < 300) return;
@@ -98,16 +149,20 @@ export function useTextTap(editor: Editor | null) {
       const pos = view.posAtDOM(text, range.startOffset);
       if (pos < 0 || !view.state.doc.resolve(pos).parent.inlineContent) return;
       event.preventDefault();
-      view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, pos)));
-      area.focus({ preventScroll: true });
-      view.focus();
-      revealCaret(view);
+      place(view, TextSelection.create(view.state.doc, pos));
     };
-    area.addEventListener('touchstart', down, { passive: true });
-    area.addEventListener('touchend', end, { passive: false });
+    const cancel = () => {
+      start = undefined;
+    };
+    surface.addEventListener('mousedown', mouse);
+    surface.addEventListener('touchstart', down, { passive: true });
+    surface.addEventListener('touchend', end, { passive: false });
+    surface.addEventListener('touchcancel', cancel);
     return () => {
-      area.removeEventListener('touchstart', down);
-      area.removeEventListener('touchend', end);
+      surface.removeEventListener('mousedown', mouse);
+      surface.removeEventListener('touchstart', down);
+      surface.removeEventListener('touchend', end);
+      surface.removeEventListener('touchcancel', cancel);
     };
   }, [editor]);
 }

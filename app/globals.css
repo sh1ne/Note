@@ -191,22 +191,17 @@ body:not([data-font-size]) {
 
 ::highlight(note-match) { color: black; background-color: #fbbf24; }
 
-/* Keep the buttons within the rounded edges without a second row of padding. */
-:root {
-  --noter-bottom: max(2px, calc(env(safe-area-inset-bottom, 0px) - 9px));
-  --noter-top: env(safe-area-inset-top, 0px);
-  --noter-left: max(6px, env(safe-area-inset-left, 0px));
-  --noter-right: max(6px, env(safe-area-inset-right, 0px));
-}
+/* Use the full bottom edge in portrait, including the Home Screen app. */
+:root { --noter-top: env(safe-area-inset-top, 0px); }
 body { padding: var(--noter-top) env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px); }
-[data-bottom-nav] { padding: 2px var(--noter-right) var(--noter-bottom) var(--noter-left); }
-.notebook-page { padding-bottom: calc(56px + var(--noter-bottom)); }
+[data-bottom-nav] { padding: 0 env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px); }
+.notebook-page { padding-bottom: 48px; }
 .notebook-header { top: var(--noter-top); }
 .notebook-header::before {
   content: ''; position: absolute; left: 0; right: 0; bottom: 100%;
   height: var(--noter-top); background: var(--bg-primary);
 }
-html { scroll-padding-block: calc(110px + var(--noter-top)) calc(56px + var(--noter-bottom)); }
+html { scroll-padding-block: calc(110px + var(--noter-top)) 48px; }
 @media (max-width: 767px) {
   input, textarea, select { font-size: max(16px, 1em); }
   body[data-font-size="small"] .tiptap { font-size: 16px; }
@@ -234,7 +229,16 @@ html { scroll-padding-block: calc(110px + var(--noter-top)) calc(56px + var(--no
 
 
 /* Keep keyboard resizing and editing inside the visible area on iOS. */
-html:has(.editor-shell), body:has(.editor-shell) { overflow: hidden; }
+html:has(.editor-shell), body:has(.editor-shell) {
+  overflow: hidden;
+  overscroll-behavior: none;
+  scroll-padding: 0;
+}
+body:has(.editor-shell) {
+  position: fixed;
+  inset: 0;
+  padding: 0;
+}
 .book-frame:has(.editor-shell) {
   display: flex;
   flex-direction: column;
@@ -269,10 +273,7 @@ html:has(.editor-shell), body:has(.editor-shell) { overflow: hidden; }
 .editor-shell [data-bottom-nav] {
   position: relative;
   flex-shrink: 0;
-  padding-left: 6px;
-  padding-right: 6px;
+  padding: 0;
 }
-.keyboard-up [data-bottom-nav] { padding-bottom: 1px; }
-@media (max-height: 480px) {
-  .keyboard-up [data-bottom-nav] { display: none; }
-}
+.keyboard-up [data-bottom-nav] { display: none; }
+.writing-surface { touch-action: manipulation; }
