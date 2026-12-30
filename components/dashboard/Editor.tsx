@@ -15,6 +15,7 @@ import LoadingSpinner from '@/components/common/LoadingSpinner';
 import Toast from '@/components/common/Toast';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { useNote } from '@/hooks/useNote';
+import { sameVersion } from '@/lib/utils/localStorage';
 import { useTabs } from '@/hooks/useTabs';
 import { useTabNavigation } from '@/hooks/useTabNavigation';
 import { findNoteTab, newNote, notePath } from '@/lib/utils/noteHelpers';
@@ -65,7 +66,7 @@ export default function EditorPage() {
 
 function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug: string}) {
   const { user } = useAuth();
-  const { notebookId, notes, fresh, moveToTrash } = useBook();
+  const { notebookId, notes, fresh, moveToTrash, server, sync } = useBook();
   const { note, status, setEditor, saveNote, handleContentChange, handleTitleChange, retry } = useNote(initialNote, fresh);
   const content = note.content;
   const [isEditingTitle, setIsEditingTitle] = useState(false);
@@ -142,7 +143,7 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
   const [showFind, setShowFind] = useState(false);
   const [findQuery, setFindQuery] = useState('');
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
-  const [isOnline, setIsOnline] = useState(navigator.onLine);
+  const isOnline = sync.online;
   const [showShareMenu, setShowShareMenu] = useState(false);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' | 'info' } | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -172,16 +173,9 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
     setShowFind(false);
     setShowShareMenu(false);
   }
-  useEffect(() => {
-    const refresh = () => setIsOnline(navigator.onLine);
-    window.addEventListener('online', refresh);
-    window.addEventListener('offline', refresh);
-    return () => {
-      CSS.highlights?.delete('sending-text');
-      clearAllHighlights(null);
-      window.removeEventListener('online', refresh);
-      window.removeEventListener('offline', refresh);
-    };
+  useEffect(() => () => {
+    CSS.highlights?.delete('sending-text');
+    clearAllHighlights(null);
   }, []);
   useEffect(() => {
     if (!isEditingTitle) setTitleValue(note.title);
@@ -256,7 +250,7 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
     !isOnline ? 'Saved here · Offline' :
     status === 'Pending' ? 'Sync pending' :
     status === 'Retrying' ? 'Sync retrying' :
-    status === 'Synced' && fresh ? 'Synced: Firebase' : 'Checking';
+    status === 'Synced' && fresh && sameVersion(note, server?.get(note.id)) ? sync.status : 'Checking';
 
   return (
     <div className="editor-shell bg-bg-primary text-text-primary" inert={sending} aria-busy={sending}>

@@ -4,7 +4,8 @@ import { createContext, useContext, useEffect, useState, useRef } from 'react';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { auth, db } from '@/lib/firebase/config';
 import { getNotebookBySlug, readNote } from '@/lib/firebase/firestore';
-import { cacheRemote, getAllNotesLocally, getNotebookBySlugLocally, IncompleteNotebook } from '@/lib/utils/localStorage';
+import { cacheRemote, getAllNotesLocally, getNotebookBySlugLocally, IncompleteNotebook, sameVersion } from '@/lib/utils/localStorage';
+import { usePendingSync } from '@/components/common/SyncStatus';
 import { useAutomaticBackup } from '@/lib/firebase/automaticBackup';
 import { changeTrash } from '@/lib/firebase/trash';
 import { Note } from '@/lib/types';
@@ -12,9 +13,10 @@ import { Note } from '@/lib/types';
 import ErrorMessage from '@/components/common/ErrorMessage';
 import LoadingSpinner from '@/components/common/LoadingSpinner';
 
-type BookData = { notebookId: string; notes: Note[]; fresh: boolean };
+type BookData = { notebookId: string; notes: Note[]; fresh: boolean; server?: ReadonlyMap<string, Note> };
 type Actions = { history?: ReturnType<typeof useAutomaticBackup>; moving: boolean; moved: number; moveToTrash: (notes: Note[]) => Promise<boolean> };
-const BookContext = createContext<BookData & Actions>({notebookId: '', notes: [], fresh: false,
+const BookContext = createContext<BookData & Actions & { sync: ReturnType<typeof usePendingSync> }>({
+  notebookId: '', notes: [], fresh: false, sync: {online: false, status: 'Checking'},
   moving: false, moved: 0, moveToTrash: async () => false});
 export const useBook = () => useContext(BookContext);
 
@@ -24,6 +26,9 @@ export default function Book({ uid, slug, children }: {
   const [book, setBook] = useState<BookData>();
   const [conflict, setConflict] = useState('');
   const [error, setError] = useState('');
+  const confirmed = !!book?.fresh && !error && book.server?.size === book.notes.length &&
+    book.notes.every(n => sameVersion(n, book.server?.get(n.id)));
+  const sync = usePendingSync(confirmed);
   const history = useAutomaticBackup(uid, !!book?.fresh && !error, book?.notes);
   const [attempt, restart] = useState(0);
   useEffect(() => {
@@ -38,6 +43,7 @@ export default function Book({ uid, slug, children }: {
     let notebookId = '';
     let fresh = false;
     let sequence = 0;
+    let localRead = 0;
     function unverified() {
       sequence++;
       fresh = false;
@@ -46,9 +52,13 @@ export default function Book({ uid, slug, children }: {
     let knownIds: Set<string> | undefined;
     async function local(ticket = epoch) {
       if (!notebookId) return;
+      const read = ++localRead;
       const notes = (await getAllNotesLocally(notebookId)).filter(n => n.userId === uid &&
         n.notebookId === notebookId && !n.deletedAt && (!knownIds || knownIds.has(n.id)));
-      if (alive && ticket === epoch && (notes.length || !navigator.onLine || fresh)) setBook({notebookId, notes, fresh});
+      if (alive && ticket === epoch && read === localRead && (notes.length || !navigator.onLine || fresh)) {
+        const id = notebookId;
+        setBook(prev => ({ notebookId: id, notes, fresh: !!prev?.fresh && fresh, server: prev?.server }));
+      }
     }
     function failed(cause: unknown) {
       if (!alive) return;
@@ -87,11 +97,16 @@ export default function Book({ uid, slug, children }: {
           return;
         }
         const serial = ++sequence;
-        void Promise.resolve().then(()=>cacheRemote(snapshot.docs.map(readNote), uid, notebook.id, true)).then(notes => {
+        void Promise.resolve().then(async () => {
+          // cacheRemote intentionally overlays pending device edits. Only the
+          // unmodified, server-confirmed snapshot can vouch for a saved note.
+          const remote = snapshot.docs.map(readNote);
+          const notes = await cacheRemote(remote, uid, notebook.id, true);
           if (!alive || ticket !== epoch || serial !== sequence) return;
+          localRead++;
           knownIds = new Set(notes.map(n => n.id));
           fresh = true;
-          setBook({ notebookId: notebook.id, notes, fresh });
+          setBook({ notebookId: notebook.id, notes, fresh, server: new Map(remote.map(n => [n.id, n])) });
           setError('');
         }).catch(e => { if (ticket === epoch && serial === sequence) failed(e); });
       }, failed);
@@ -116,6 +131,7 @@ export default function Book({ uid, slug, children }: {
     function edited(event: Event) {
       const note = (event as CustomEvent<Note>).detail;
       if (!note || note.notebookId !== notebookId || note.userId !== uid) return;
+      localRead++;
       knownIds?.add(note.id);
       setBook(prev => prev && { ...prev, notes: [...prev.notes.filter(n => n.id !== note.id), note] });
     }
@@ -162,7 +178,7 @@ export default function Book({ uid, slug, children }: {
   }
   const retry = () => { setError(''); restart(x => x + 1); };
   if (!book) return error ? <ErrorMessage message={error} onRetry={retry} /> : <LoadingSpinner message="Opening notebook…" />;
-  return <BookContext.Provider value={{...book, history, fresh: book.fresh && !error, moving, moved, moveToTrash}}>
+  return <BookContext.Provider value={{...book, sync, history, fresh: book.fresh && !error, moving, moved, moveToTrash}}>
     <div className="book-frame">
     {history.failed && book.fresh && (
       <div role="alert" className="shrink-0 bg-amber-100 text-amber-950 px-3 py-1 text-center text-sm font-semibold">

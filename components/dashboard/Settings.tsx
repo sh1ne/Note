@@ -15,7 +15,6 @@ import {
   updateUserPreferences,
 } from '@/lib/firebase/firestore';
 import TrashDialog from './TrashDialog';
-import { usePendingSync } from '@/components/common/SyncStatus';
 import { Notebook } from '@/lib/types';
 import { useEffect, useRef, useState } from 'react';
 
@@ -80,7 +79,7 @@ export default function MorePage() {
   const { user } = useAuth();
   const { theme, setTheme } = useTheme();
   const notebookSlug = location.pathname.split('/')[1];
-  const { notebookId, fresh, history } = useBook();
+  const { notebookId, fresh, history, sync } = useBook();
   const [notebooks, setNotebooks] = useState<Notebook[]>([]);
 
   const [showDefaultConfirm, setShowDefaultConfirm] = useState<{
@@ -99,7 +98,7 @@ export default function MorePage() {
   } | null>(null);
   const [notebookNameInput, setNotebookNameInput] = useState('');
   const [fontSize, setFontSize] = useState<'small' | 'medium' | 'large'>('medium');
-  const { online: isOnline, status } = usePendingSync(fresh);
+  const { online: isOnline, status } = sync;
   const [exporting, setExporting] = useState(false);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' | 'info' } | null>(null);
   // Use tabs for bottom navigation

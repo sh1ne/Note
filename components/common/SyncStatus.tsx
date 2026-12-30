@@ -3,22 +3,28 @@
 import { useEffect, useState } from 'react';
 import { getDB } from '@/lib/utils/localStorage';
 
-// Off the editor, follow the device queue, including uploads continuing after a tab switch.
+// Share one queue check across the editor, All Notes and settings.
 export function usePendingSync(fresh: boolean) {
   const [online, setOnline] = useState(navigator.onLine);
   const [count, setCount] = useState<number | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let version = 0;
+    let timer: number | undefined;
     const refresh = async (event?: Event) => {
       const ticket = ++version;
+      clearTimeout(timer);
       setOnline(navigator.onLine);
+      if (event?.type === 'note-queued') setCount(n => n || 1);
       if (event?.type === 'note-sync-error') setFailed(true);
       try {
         const size = await (await getDB()).count('syncQueue');
         if (ticket !== version) return;
         setCount(size);
         if (!size || event?.type === 'note-syncing') setFailed(false);
+        // Recover a missed receipt without polling while idle.
+        if (size && navigator.onLine && document.visibilityState === 'visible')
+          timer = window.setTimeout(refresh, 3000);
       } catch {
         if (ticket === version) setFailed(true);
       }
@@ -33,9 +39,17 @@ export function usePendingSync(fresh: boolean) {
       'focus',
     ];
     events.forEach((event) => window.addEventListener(event, refresh));
+    const storage = (e: StorageEvent) => {
+      if (e.key?.startsWith('lastSyncTime:')) void refresh();
+    };
+    window.addEventListener('storage', storage);
+    document.addEventListener('visibilitychange', refresh);
     void refresh();
     return () => {
       version++;
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('storage', storage);
       events.forEach((event) => window.removeEventListener(event, refresh));
     };
   }, []);

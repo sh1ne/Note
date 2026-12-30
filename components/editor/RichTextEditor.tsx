@@ -7,6 +7,7 @@ import { closeHistory } from '@tiptap/pm/history';
 import PhotoViewer from './PhotoViewer';
 import LineControls from './LineControls';
 import { TaskFields } from './taskFields';
+import { EditSteps, removeNumber } from './editSteps';
 import { useEffect } from 'react';
 import StarterKit from '@tiptap/starter-kit';
 import TextAlign from '@tiptap/extension-text-align';
@@ -46,7 +47,9 @@ export default function RichTextEditor({
     shouldRerenderOnTransaction: false,
     extensions: [
       TaskFields,
+      EditSteps,
       StarterKit.configure({
+        history: { depth: 200 },
         // Exclude codeBlock from StarterKit since we're not using it
         codeBlock: false,
         // Ensure bulletList and orderedList are enabled
@@ -92,6 +95,17 @@ export default function RichTextEditor({
     onUpdate: ({ editor }) => onChange(editor.getHTML(), editor.getText()),
     editorProps: {
       handleScrollToSelection: revealCaret,
+      handleKeyDown: (view, event) => event.key === 'Backspace' && !event.isComposing &&
+        !event.metaKey && !event.altKey && !event.ctrlKey && removeNumber(view),
+      handleDOMEvents: {
+        // iOS software keyboards can send beforeinput without a keydown.
+        beforeinput(view, event) {
+          if (!event.cancelable || event.isComposing || event.inputType !== 'deleteContentBackward' ||
+              !removeNumber(view)) return false;
+          event.preventDefault();
+          return true;
+        },
+      },
       // Only a single empty paragraph needs a hint. Avoid scanning every row.
       decorations({ doc }) {
         const first = doc.firstChild;

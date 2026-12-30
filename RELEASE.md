@@ -45,6 +45,10 @@ The live site is [Noter](https://noter.ryankrajniak.com/) with [Now](https://not
 - [ ] Verify encrypted records contain no readable notebook name, title, note body or image link.
 - [ ] Verify the Home Screen icon from Safari opens Now in the default notebook, including after changing the default.
 - [ ] Open Now from Safari and the installed app. Time the launch and unlock separately. After idle lock, confirm that AutoFill offers the passphrase and that the email login is still separate.
+- [ ] Type three letters quickly. Tap Undo three times and check that one letter disappears per tap. Redo all three. Paste a phrase, then Undo once.
+- [ ] Start a second numbered item. Press Backspace at the start with and without text. The first item keeps its number and the second returns to the left margin.
+- [ ] On iPhone, swipe left from the text until Done turns mint and release. Confirm Undo restores the line. Check a short swipe, sliding back and vertical scrolling leave it in place.
+- [ ] With a test note, turn off Wi-Fi and cellular, edit and switch sections. Reconnect, wait for Synced and verify the exact text from a second device. Repeat in the opposite direction.
 - [ ] Hold a photo, zoom, pan and close it. Scroll over the photo and check that it stays closed.
 - [ ] Hold a text line or its grip for a quarter second. Confirm the highlight, release and check **Line copied** disappears within a second. Paste elsewhere and verify only the line text was copied.
 - [ ] Drag a long line up and down by the dots. Verify the preview follows the finger, the mint marker matches where it lands and Undo restores the order. Dragging and swiping should leave the clipboard alone.

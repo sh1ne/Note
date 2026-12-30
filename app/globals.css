@@ -311,6 +311,8 @@ body:has(.editor-shell) {
 }
 .keyboard-up [data-bottom-nav] { display: none; }
 .writing-surface { touch-action: manipulation; }
+/* Keep vertical scrolling and zoom native. Reserve horizontal text swipes for Done. */
+.tiptap :is(p, h1, h2, h3, h4, h5, h6, li):not(:has(img, table)) { touch-action: pan-y pinch-zoom; }
 .backup-date {
   border-bottom: 1px solid color-mix(in srgb, var(--text-primary) 12%, transparent);
   font-variant-numeric: tabular-nums;

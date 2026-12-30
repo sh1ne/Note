@@ -25,6 +25,8 @@ type Row = {
 };
 
 const lists = new Set(['bulletList', 'orderedList', 'taskList']);
+const doneDistance = 56;
+const leftSwipe = (dx: number, dy: number) => dx >= doneDistance && dx >= dy * 1.5;
 
 // Only measure the touched line during scrolling and long presses.
 function measureRow(node: Node, pos: number, group: number, element: HTMLElement, origin: number): Row {
@@ -150,7 +152,7 @@ export default function LineControls({ editor }: { editor: Editor }) {
       id: number; doc: Node; row: Row; peers: Row[]; target: Row;
       start: number; y: number; moved: boolean; estimate?: number;
     } | undefined;
-    let swipe: { doc: Node; row: Row; x: number; y: number; time: number; active: boolean } | undefined;
+    let swipe: { doc: Node; row: Row; x: number; y: number; id: number; active: boolean } | undefined;
     // Never change class/style attributes on ProseMirror nodes. A DOM
     // mutation can redraw the paragraph and lose the rest of a touch.
     let preview: Animation | undefined;
@@ -299,7 +301,7 @@ export default function LineControls({ editor }: { editor: Editor }) {
       if (!(e.target instanceof Element) || e.target.closest('a,img,label,input,button') ||
           !editor.state.selection.empty || editor.view.composing) return;
       const touch = e.touches[0];
-      if (touch.clientX < 24 || touch.clientX > window.innerWidth - 24) return;
+      if (touch.clientX < 16 || touch.clientX > window.innerWidth - 16) return;
       const element = e.target.closest('li') ?? e.target.closest('p,h1,h2,h3,h4,h5,h6');
       if (!(element instanceof HTMLElement)) return;
       const row = touchedRow(editor, element, root);
@@ -307,20 +309,25 @@ export default function LineControls({ editor }: { editor: Editor }) {
       request++;
       setNotice(undefined);
       hold(row);
-      swipe = { doc: editor.state.doc, row, x: touch.clientX, y: touch.clientY, time: e.timeStamp, active: false };
+      swipe = { doc: editor.state.doc, row, x: touch.clientX, y: touch.clientY, id: touch.identifier, active: false };
     }
     function slide(e: TouchEvent) {
       if (!swipe) return;
-      if (e.touches.length !== 1 || !editor.state.selection.empty || !e.cancelable) { clear(); return; }
+      if (e.touches.length !== 1 || e.touches[0].identifier !== swipe.id ||
+          !editor.state.selection.empty || editor.view.composing) { clear(); return; }
       const dx = swipe.x - e.touches[0].clientX;
       const dy = Math.abs(swipe.y - e.touches[0].clientY);
-      if (!swipe.active && Math.max(Math.abs(dx), dy) < 9) return;
+      if (!swipe.active && Math.max(Math.abs(dx), dy) < 7) return;
       clearTimeout(holdTimer);
-      if (held || dx < 0 || dy > 32 || dx < dy * 2 || (!swipe.active && e.timeStamp - swipe.time > 330)) {
+      if (dx < 0 || dy > Math.max(12, dx)) {
         clear(); return;
       }
+      if (!swipe.active && dx < Math.max(7, dy * 1.25)) return;
+      held = false;
+      light.hidden = true;
+      root.removeAttribute('data-hold');
       swipe.active = true;
-      e.preventDefault();
+      if (e.cancelable) e.preventDefault();
       if (!preview) {
         preview = swipe.row.element.animate([{ transform: 'translateX(0)', opacity: 1 },
           { transform: 'translateX(-100px)', opacity: .55 }], { duration: 100, fill: 'both' });
@@ -328,12 +335,13 @@ export default function LineControls({ editor }: { editor: Editor }) {
       }
       preview.currentTime = Math.min(dx, 100);
       root.style.setProperty('--done-y', swipe.row.top + 'px');
-      root.dataset.done = dx >= 80 ? 'ready' : 'pull';
+      root.dataset.done = leftSwipe(dx, dy) ? 'ready' : 'pull';
     }
     function end(e: TouchEvent) {
       if (!swipe) return;
-      const { row, doc, x, y, active } = swipe;
+      const { row, doc, x, y, active, id } = swipe;
       const touch = e.changedTouches[0];
+      if (!touch || touch.identifier !== id) { clear(); return; }
       const copy = held && !e.touches.length && Math.hypot(x - touch.clientX, y - touch.clientY) < 10;
       clear();
       if (copy) {
@@ -343,8 +351,8 @@ export default function LineControls({ editor }: { editor: Editor }) {
       }
       if (!active) return;
       if (e.cancelable) e.preventDefault();
-      if (!e.touches.length && editor.state.selection.empty && x - touch.clientX >= 80 &&
-          Math.abs(y - touch.clientY) <= 32) change(editor, doc, row);
+      if (!e.touches.length && editor.state.selection.empty &&
+          leftSwipe(x - touch.clientX, Math.abs(y - touch.clientY))) change(editor, doc, row);
     }
     function blockMenu(event: Event) {
       if (held) event.preventDefault();

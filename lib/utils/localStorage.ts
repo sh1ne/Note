@@ -52,6 +52,19 @@ export const body = (note: Note): Base => ({ content: note.content, title: note.
 export const matches = (a: Base | undefined, b: Base) =>
   !!a && a.content === b.content && a.title === b.title;
 
+// A device draft inherits the previous change ID until its upload commits.
+// Compare the actual contents as well as the server revision and identity.
+export function sameVersion(local: Note, server?: Note) {
+  if (!server || local.deletedAt || server.deletedAt) return false;
+  if (local === server) return true;
+  const photos = local.images ?? [], remotePhotos = server.images ?? [];
+  return local.id === server.id && local.userId === server.userId &&
+    local.notebookId === server.notebookId && local.tabId === server.tabId &&
+    local.revision === server.revision && local.changeId === server.changeId &&
+    matches(local, server) && local.contentPlain === server.contentPlain &&
+    photos.length === remotePhotos.length && photos.every((src, i) => remotePhotos[i] === src);
+}
+
 function queued(data: SealedNote, base?: string, create = false): Queued {
   return { noteId: data.id, data, timestamp: Date.now(), changeId: crypto.randomUUID(), base, create };
 }

@@ -77,8 +77,8 @@ def synced(page):
     expect(page.get_by_role('status').first).to_have_text('Synced: Firebase')
 
 
-def decode_backup(page,data):
-    return page.evaluate("""async ([data,phrase])=>{
+def decode_backup(page,data,label="export"):
+    return page.evaluate("""async ([data,phrase,label])=>{
       const un64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
       const enc=new TextEncoder();
       const base=await crypto.subtle.importKey('raw',enc.encode(phrase),'PBKDF2',false,['deriveKey']);
@@ -86,8 +86,8 @@ def decode_backup(page,data):
         base,{name:'AES-GCM',length:256},false,['decrypt']);
       const [iv,cipher]=data.box.split('.');
       return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({
-        name:'AES-GCM',iv:un64(iv),additionalData:enc.encode('noter:v1:'+data.uid+':export')},key,un64(cipher))));
-    }""",[data,phrase])
+        name:'AES-GCM',iv:un64(iv),additionalData:enc.encode('noter:v1:'+data.uid+':'+label)},key,un64(cipher))));
+    }""",[data,phrase,label])
 
 
 def photos(page,count):
@@ -1057,6 +1057,125 @@ def drag(p, browser, start, stop, cancel=False, preview=None):
         p.mouse.up()
 
 
+def sync_proof(p):
+    # Stop the queue in an otherwise connected, server-confirmed notebook.
+    p.evaluate("""() => new Promise(ready => {
+      navigator.locks.request('note-sync', () => new Promise(release => {
+        window.allowUpload=release; ready()
+      }))
+    })""")
+    status=p.get_by_role('status').first
+    marker='Exact version '+uuid4().hex
+    area=p.locator('.tiptap')
+    area.focus()
+    p.get_by_title('Select All',exact=True).tap()
+    p.keyboard.insert_text(marker)
+    expect(status).to_have_text('Sync pending')
+    queued=stored(p,'syncQueue')
+    assert len(queued)==1
+    note_id=queued[0]['noteId']
+    # Leaving the edited note must not turn an outstanding write green.
+    tab(p,'Now')
+    expect(p.locator('h1')).to_have_text('Now')
+    expect(status).to_have_text('Sync pending')
+    tab(p,'Scratch')
+    expect(area).to_have_text(marker)
+    expect(status).to_have_text('Sync pending')
+    p.evaluate("""() => {
+      window.addEventListener('note-synced', e => window.testReceipt=e.detail, {once:true})
+      window.allowUpload()
+    }""")
+    synced(p)
+    assert not stored(p,'syncQueue')
+    # Independent read of the disposable emulator, with no SDK or device cache.
+    endpoint='http://127.0.0.1:8080/v1/projects/demo-note/databases/(default)/documents/'
+    def fields(path):
+        return p.request.get(endpoint+path,headers={'Authorization':'Bearer owner'}).json()['fields']
+    uid='noter-demo-owner'
+    salt=fields('noterKeys/'+uid)['salt']['stringValue']
+    server=fields('noterNotes/'+note_id)
+    assert server['changeId']['stringValue']==queued[0]['changeId']
+    record=decode_backup(p,dict(uid=uid,header={'salt':salt},box=server['box']['stringValue']), 'note:'+note_id)
+    assert record['title']=='Scratch' and record['contentPlain']==marker and record['content']=='<p>'+marker+'</p>'
+    print('PASS pending across tabs until Firebase confirms, independent server read verifies exact edit')
+    # Simulate a stale in-memory overlay that inherited the same revision,
+    # with no pending IndexedDB entry. Neither fact proves the content matches.
+    tab(p,'Now')
+    synced(p)
+    p.evaluate("""() => window.dispatchEvent(new CustomEvent('note-queued', {
+      detail:{...window.testReceipt.saved,content:'<p>Unconfirmed</p>'}
+    }))""")
+    expect(status).to_have_text('Checking')
+    assert not stored(p,'syncQueue')
+    p.evaluate("""() => window.dispatchEvent(new CustomEvent('note-synced',{detail:window.testReceipt}))""")
+    synced(p)
+    tab(p,'Scratch')
+    expect(area).to_have_text(marker)
+    synced(p)
+    print('PASS mismatched content with empty queue and identical revision blocks green status')
+
+
+def edit_steps(p, browser):
+    area=p.locator('.tiptap')
+    undo=p.get_by_title('Undo',exact=True)
+    redo=p.get_by_title('Redo',exact=True)
+    new_lines(p,['Keep'])
+    p.keyboard.type(' abc')
+    for expected in ['Keep ab','Keep a','Keep ','Keep']:
+        undo.tap()
+        assert area.text_content().replace('\xa0',' ')==expected, area.inner_html()
+    for expected in ['Keep ','Keep a','Keep ab','Keep abc']:
+        redo.tap()
+        assert area.text_content().replace('\xa0',' ')==expected, area.inner_html()
+    p.keyboard.press('Enter')
+    p.keyboard.insert_text('One action')
+    undo.tap()
+    expect(area.locator('p')).to_have_text(['Keep abc',''])
+    undo.tap()
+    expect(area.locator('p')).to_have_text(['Keep abc'])
+    p.keyboard.press('Backspace')
+    expect(area).to_have_text('Keep ab')
+    undo.tap()
+    expect(area).to_have_text('Keep abc')
+    synced(p)
+    print('PASS',browser,'rapid per-keystroke Undo and Redo, paste, Enter and Backspace')
+    for text in ['', 'Second']:
+        new_lines(p,['First'])
+        p.get_by_title('Numbered List',exact=True).tap()
+        p.keyboard.press('Enter')
+        if text:
+            p.keyboard.insert_text(text)
+            for _ in text:p.keyboard.press('ArrowLeft')
+            assert area.evaluate("""el=>!el.dispatchEvent(new InputEvent('beforeinput',
+                {inputType:'deleteContentBackward',bubbles:true,cancelable:true}))""")
+        else:p.keyboard.press('Backspace')
+        plain=p.locator('.tiptap > p')
+        expect(plain).to_have_text(text)
+        expect(area.locator('ol li')).to_have_text(['First'])
+        assert abs(plain.bounding_box()['x']-area.bounding_box()['x']) < 1
+        undo.tap()
+        expect(area.locator('ol li')).to_have_text(['First',text])
+        redo.tap()
+        expect(plain).to_have_text(text)
+        synced(p)
+        p.get_by_title('Select All',exact=True).tap()
+        p.keyboard.press('Backspace')
+    print('PASS',browser,'number removal by keyboard and iOS beforeinput, flush left with Undo and Redo')
+    if browser=='chromium':
+        # This is the exact markup left behind by the old Backspace handling.
+        area.evaluate("""el=>{
+          const data=new DataTransfer()
+          data.setData('text/html','<ol><li><p>First</p><p>Old indent</p></li></ol>')
+          el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}))
+        }""")
+        expect(area.locator('li p')).to_have_text(['First','Old indent'])
+        for _ in 'Old indent':p.keyboard.press('ArrowLeft')
+        p.keyboard.press('Backspace')
+        expect(area.locator('ol li')).to_have_text(['First'])
+        expect(p.locator('.tiptap > p')).to_have_text('Old indent')
+        print('PASS previously stranded paragraph can be unindented without removing the previous number')
+
+
 def plan_lines(p, browser):
     rows=p.locator('.tiptap > p')
     grips=p.locator('[data-line-index]')
@@ -1318,13 +1437,36 @@ def line_gestures(p, browser):
     drag(p,browser,(x,last),(x,y-8))
     expect(rows).to_have_text(lines)
     print('PASS',browser,'ordinary Enter lines, drag in both directions and undo/redo')
+    # WebKit can deliver a non-cancelable move after native scrolling is
+    # restricted to the vertical axis. Model it with a small initial wobble.
+    rows.nth(1).evaluate("""el=>{
+      const rect=el.getBoundingClientRect()
+      const send=(kind,dx,dy)=>{
+        const point={clientX:rect.right-5-dx,clientY:rect.top+10+dy,identifier:7}
+        const event=new Event('touch'+kind,{bubbles:true,cancelable:kind!=='move'})
+        Object.defineProperties(event,{touches:{value:kind==='end'?[]:[point]},changedTouches:{value:[point]}})
+        el.dispatchEvent(event)
+      }
+      send('start',0,0);send('move',3,8);send('move',30,10);send('move',66,25);send('end',66,25)
+    }""")
+    expect(rows).to_have_text([lines[0],lines[2]])
+    p.get_by_title('Undo',exact=True).tap()
+    expect(rows).to_have_text(lines)
+    print('PASS',browser,'non-cancelable swipe with a small wobble and Undo')
     if browser=='chromium':
         x,y=center(rows.nth(1))
         drag(p,browser,(x,y),(x-44,y))
         expect(rows).to_have_text(lines)
         drag(p,browser,(x,y),(x-115,y),True)
         expect(rows).to_have_text(lines)
-        drag(p,browser,(x,y),(x-115,y))
+        drag(p,browser,(x,y),(x-48,y+78))
+        expect(rows).to_have_text(lines)
+        drag(p,browser,(x,y),(x-62,y+26),preview=lambda:
+            expect(p.locator('.line-controls')).to_have_attribute('data-done','ready'))
+        expect(rows).to_have_text([lines[0],lines[2]])
+        p.get_by_title('Undo',exact=True).tap()
+        expect(rows).to_have_text(lines)
+        drag(p,browser,(x,y),(x-115,y+41))
         expect(rows).to_have_text([lines[0],lines[2]])
         p.get_by_title('Undo',exact=True).tap()
         expect(rows).to_have_text(lines)
@@ -1380,6 +1522,8 @@ def send_and_merge(pw, setup=False):
     try:
         sign_in(p,signup=setup)
         synced(p)
+        sync_proof(p)
+        edit_steps(p,'chromium')
         plan_lines(p,'chromium')
         copy_gestures(p)
         line_gestures(p,'chromium')
@@ -1438,6 +1582,7 @@ def send_and_merge(pw, setup=False):
             try:
                 mobile=page_for(wk.new_context(viewport={'width':390,'height':844},is_mobile=True,has_touch=True))
                 sign_in(mobile)
+                edit_steps(mobile,'webkit')
                 plan_lines(mobile,'webkit')
                 line_gestures(mobile,'webkit')
                 new_lines(mobile,['Read mail','Call back'])
