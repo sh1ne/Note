@@ -310,6 +310,14 @@ body:has(.editor-shell) {
   padding: 0;
 }
 .keyboard-up [data-bottom-nav] { display: none; }
+/* A scrollable tail, only during text entry. iOS can overlay its keyboard
+   controls on the reported viewport without issuing another resize. */
+.keyboard-up .editor-scroll { scroll-padding-bottom: 72px; }
+.keyboard-up .writing-surface { padding-bottom: 80px; }
+.editor-shell .notebook-header [role="status"] { white-space: nowrap; }
+@media (max-width: 350px) {
+  .editor-shell .notebook-header [role="status"] { font-size: 10px; }
+}
 .writing-surface { touch-action: manipulation; }
 /* Keep vertical scrolling and zoom native. Reserve horizontal text swipes for Done. */
 .tiptap :is(p, h1, h2, h3, h4, h5, h6, li):not(:has(img, table)) { touch-action: pan-y pinch-zoom; }

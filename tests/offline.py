@@ -937,6 +937,8 @@ def run(pw, profile):
         expect(copy).to_have_count(1)
         copy.click()
         expect(a.locator('.tiptap')).to_have_text('Unsynced edit from phone')
+        b.get_by_role('button',name='Open my copy').click()
+        expect(b.locator('.tiptap')).to_have_text('Unsynced edit from phone')
         assert not stored(b, 'syncQueue')
         print('PASS concurrent edits preserved as original and one conflict copy')
         phone.set_offline(True)
@@ -1124,7 +1126,11 @@ def widget_setup(p, browser):
         p.locator('summary').filter(has_text='iPhone widget').tap()
     def button(name):
         return p.get_by_role('button', name=name, exact=True)
-    new_lines(p, ['First', '', 'Second 🥐', 'Third', 'Fourth','Private fifth'])
+    new_lines(p, ['First', '', 'Second 🥐', 'Third', 'Fourth', 'Fifth'])
+    select_word(p,0,5)
+    p.get_by_title('Bold', exact=True).tap()
+    p.get_by_title('Underline', exact=True).tap()
+    synced(p)
     panel()
     button('Copy script').tap()
     assert p.evaluate("window.testCopy.startsWith('// Noter Scratch for Scriptable')")
@@ -1147,20 +1153,128 @@ def widget_setup(p, browser):
           return JSON.parse(new TextDecoder().decode(bytes));
         }""", [response.json()['box'],key])
     original = read()
-    assert original['lines']==['First','Second 🥐','Third','Fourth'],original
+    assert original['lines']==['First','Second 🥐','Third','Fourth','Fifth'],original
+    assert original['styles'][0]=='33333',original
     assert original['slug']==p.url.split('/')[3]
+    tab(p,'Scratch')
+    with p.expect_response(lambda r: r.url==url and r.request.method=='PUT',timeout=25000) as automatic:
+        new_lines(p,['Automatic '+str(i) for i in range(20)])
+    assert automatic.value.ok
+    lines=read()['lines']
+    assert lines==['Automatic '+str(i) for i in range(18)],lines
+    panel()
+    button('Update preview').tap()
+    expect(p.get_by_text('Preview ready.',exact=False)).to_be_visible()
     tab(p, 'Scratch')
     with p.expect_response(lambda r: r.url==url and r.request.method=='PUT',timeout=25000) as update:
         new_lines(p, ['Changed on device'])
+        panel()
+        button('Update preview').tap()
     assert update.value.ok
     assert read()['lines']==['Changed on device']
-    panel()
     button('Turn off').tap()
     expect(button('Enable preview')).to_be_enabled()
     assert p.request.get(url, headers=auth).status==401
     tab(p,'Scratch')
     synced(p)
-    print('PASS',browser,'opt-in, encrypted four-line widget, independent decryption, automatic update and revocation')
+    print('PASS',browser,'encrypted formatting, 18 entries, automatic and manual refresh, revocation')
+
+
+def offline_layout(p,browser):
+    area=p.locator('.tiptap')
+    bar=p.locator('.notebook-header')
+    new_lines(p, ['Typing'])
+    p.context.set_offline(True)
+    expect(p.get_by_role('status').first).to_have_text('Saved here · Offline')
+    original=area.bounding_box()['y']
+    # Detect a transient layout change as well as a settled one.
+    area.evaluate("""el => {
+        window.ys=new Set();
+        window.observer=new MutationObserver(()=>window.ys.add(el.getBoundingClientRect().y));
+        window.observer.observe(el.closest('.editor-shell'),{childList:true,subtree:true,characterData:true});
+    }""")
+    p.keyboard.type(' offline',delay=46)
+    expect(p.get_by_role('status').first).to_have_text('Saved here · Offline')
+    ys=p.evaluate('()=>{window.observer.disconnect();return [...window.ys]}')
+    assert ys and max(abs(y-original) for y in ys)<1, ys
+    p.context.set_offline(False)
+    synced(p)
+    print('PASS',browser,'steady offline header across every save and reconnect')
+    new_lines(p, ['Line '+str(i) for i in range(15)])
+    p.evaluate("""() => {
+      Object.defineProperty(visualViewport, 'height',{value:374, configurable:true});
+      visualViewport.dispatchEvent(new Event('resize'));
+    }""")
+    p.wait_for_function("()=>document.querySelector('.book-frame').classList.contains('keyboard-up')")
+    p.keyboard.type(' end')
+    p.wait_for_function("""()=> document.querySelector('.tiptap p:last-child').getBoundingClientRect().bottom
+        <= document.querySelector('.editor-scroll').getBoundingClientRect().bottom-60""")
+    assert bar.bounding_box()['y'] < 2
+    p.evaluate("""() => {delete visualViewport.height; visualViewport.dispatchEvent(new Event('resize'))}""")
+    expect(p.locator('nav')).to_be_visible()
+    synced(p)
+    print('PASS',browser,'last line clears a 60px iPhone accessory bar')
+    new_lines(p, ['One'])
+    p.get_by_title('Numbered List',exact=True).tap()
+    p.keyboard.press('Enter')
+    area.evaluate("""el=>el.dispatchEvent(new InputEvent('beforeinput',
+        {inputType:'deleteContentBackward',bubbles:true,cancelable:false}))""")
+    expect(area.locator('ol li')).to_have_text(['One'])
+    expect(area.locator(':scope > p')).to_have_count(1)
+    p.keyboard.type('Plain')
+    expect(area.locator(':scope > p')).to_have_text('Plain')
+    assert abs(area.locator(':scope > p').bounding_box()['x']-area.bounding_box()['x']) < 1
+    synced(p)
+    new_lines(p, ['One'])
+    p.get_by_title('Numbered List',exact=True).tap()
+    p.keyboard.press('Enter')
+    p.keyboard.insert_text('\u00a0')
+    p.keyboard.press('Backspace')
+    expect(area.locator('ol li')).to_have_text(['One'])
+    expect(area.locator(':scope > p')).to_have_text('')
+    p.keyboard.type('Text')
+    expect(area.locator(':scope > p')).to_have_text('Text')
+    synced(p)
+    print('PASS',browser,'empty number, non-cancelable delete and invisible list filler')
+    new_lines(p, ['99.'])
+    p.keyboard.press('Space')
+    p.keyboard.type('Late start')
+    numbered=area.locator('ol')
+    expect(numbered).to_have_attribute('start','99')
+    width=lambda: numbered.evaluate("el=>parseFloat(getComputedStyle(el).paddingInlineStart)")
+    before=width()
+    p.keyboard.press('Enter')
+    p.keyboard.type('Next')
+    expect(numbered.locator('li')).to_have_text(['Late start','Next'])
+    assert 6 < width() - before < 14
+    for _ in 'Next': p.keyboard.press('ArrowLeft')
+    p.keyboard.press('Backspace')
+    expect(area.locator(':scope > p')).to_have_text('Next')
+    assert width()==before
+    synced(p)
+    print('PASS',browser,'exact list padding at 99, 100 and after removing the last number')
+
+
+def simultaneous_additions(phone, desktop):
+    new_lines(phone, ['Same start'])
+    expect(desktop.locator('.tiptap')).to_have_text('Same start')
+    phone.context.set_offline(True)
+    for p, text in [(phone,'From phone'),(desktop,'From desktop')]:
+        p.bring_to_front()
+        p.get_by_title('Select All',exact=True).tap()
+        p.keyboard.press('ArrowRight')
+        p.keyboard.press('Enter')
+        p.keyboard.insert_text(text)
+        expect(p.locator('.tiptap > p')).to_have_text(['Same start',text])
+    expect(phone.get_by_role('status').first).to_have_text('Saved here · Offline')
+    synced(desktop)
+    phone.context.set_offline(False)
+    phone.bring_to_front()
+    for page in (phone,desktop):
+        expect(page.locator('.tiptap > p')).to_have_text(['Same start','From desktop','From phone'])
+        expect(page.get_by_text('Open my copy',exact=True)).to_have_count(0)
+        synced(page)
+    print('PASS independent appended tasks from online and offline devices merged once')
 
 
 def edit_steps(p, browser):
@@ -1587,12 +1701,14 @@ def send_and_merge(pw, setup=False):
         synced(p)
         sync_proof(p)
         widget_setup(p,'chromium')
+        offline_layout(p,'chromium')
         edit_steps(p,'chromium')
         plan_lines(p,'chromium')
         copy_gestures(p)
         line_gestures(p,'chromium')
         sign_in(q)
         synced(q)
+        simultaneous_additions(p,q)
         new_lines(p,['Blue ocean','green grass','red bike'])
         expect(q.locator('.tiptap > p')).to_have_count(3)
         phone.set_offline(True)
@@ -1611,7 +1727,7 @@ def send_and_merge(pw, setup=False):
         for page in [q,p]:
             expect(page.locator('.tiptap > p')).to_have_text(['Deep ocean','green grass','red bike ride'])
             synced(page)
-            expect(page.get_by_text('Edited on two devices.',exact=False)).to_have_count(0)
+            expect(page.get_by_text('Both versions kept.',exact=False)).to_have_count(0)
         print('PASS independent edits on two devices merged and offline Cut disabled')
         tab(q,'Short')
         new_lines(q,['Keep this'])
@@ -1647,6 +1763,7 @@ def send_and_merge(pw, setup=False):
                 mobile=page_for(wk.new_context(viewport={'width':390,'height':844},is_mobile=True,has_touch=True))
                 sign_in(mobile)
                 widget_setup(mobile,'webkit')
+                offline_layout(mobile,'webkit')
                 edit_steps(mobile,'webkit')
                 plan_lines(mobile,'webkit')
                 line_gestures(mobile,'webkit')

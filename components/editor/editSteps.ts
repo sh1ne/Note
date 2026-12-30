@@ -4,21 +4,85 @@ import { closeHistory } from '@tiptap/pm/history';
 import { liftListItem } from '@tiptap/pm/schema-list';
 import { Plugin, PluginKey, TextSelection, type Transaction } from '@tiptap/pm/state';
 import { ReplaceStep } from '@tiptap/pm/transform';
-import type { EditorView } from '@tiptap/pm/view';
+import type { Node } from '@tiptap/pm/model';
+import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
+import { justTyping } from './taskFields';
 
-// The default Backspace joins the paragraph to the preceding list item.
-// Lift it instead, preserving text, marks and the rest of the numbered list.
-export function removeNumber(view: EditorView) {
-  const { state } = view;
-  const { selection } = state;
+// Allow for the widest number, even for pasted lists starting at e.g. 99.
+// This is a view decoration, so the gutter is never stored in the note.
+function numberWidths(doc: Node) {
+  const widths: Decoration[] = [];
+  doc.descendants((node, pos) => {
+    if (node.isTextblock) return false;
+    if (node.type.name !== 'orderedList') return;
+    const first = Number(node.attrs.start);
+    const digits = Math.max(String(first).length, String(first + node.childCount - 1).length);
+    if (digits > 1) widths.push(Decoration.node(pos, pos + node.nodeSize,
+      { style: `--number-width: ${digits}ch` }));
+  });
+  return DecorationSet.create(doc, widths);
+}
+
+const listWidths = new Plugin<DecorationSet>({
+  state: {
+    init: (_, state) => numberWidths(state.doc),
+    apply(tr, widths) {
+      if (!tr.docChanged) return widths;
+      return justTyping(tr) ? widths.map(tr.mapping, tr.doc) : numberWidths(tr.doc);
+    },
+  },
+  props: { decorations(state) { return this.getState(state); } },
+});
+
+// A fresh iOS list item sometimes contains only a nonbreaking space or
+// invisible placeholder. Never consume a real character or a selection.
+function numberedStart(view: EditorView) {
+  const { selection } = view.state;
   const { $from } = selection;
   if (view.composing || !(selection instanceof TextSelection) || !selection.empty ||
-      $from.parentOffset || $from.depth < 3 ||
-      $from.node(-1).type.name !== 'listItem' || $from.node(-2).type.name !== 'orderedList') return false;
-  // Older notes may already have a second paragraph inside the previous
-  // item. Lift only that paragraph so the first one keeps its number.
-  if ($from.index(-1) > 0) return lift(state, view.dispatch);
-  return liftListItem(state.schema.nodes.listItem)(state, view.dispatch);
+      $from.depth < 3 || $from.node(-1).type.name !== 'listItem' ||
+      $from.node(-2).type.name !== 'orderedList') return;
+  const filler = $from.parent.textContent;
+  if ($from.parentOffset && (filler.length !== $from.parent.content.size ||
+      !/^[\u00a0\u200b\ufeff]+$/.test(filler))) return;
+  return $from;
+}
+
+export function removeNumber(view: EditorView) {
+  const pos = numberedStart(view);
+  if (!pos) return false;
+  let state = view.state;
+  const tr = state.tr;
+  if (pos.parentOffset) {
+    tr.delete(pos.start(), pos.end());
+    state = state.apply(tr);
+  }
+  // Older notes may have another paragraph under the previous number.
+  // Lift just that paragraph. Group any placeholder cleanup with this edit.
+  const command = pos.index(-1) > 0 ? lift : liftListItem(state.schema.nodes.listItem);
+  return command(state, lifted => {
+    if (!tr.docChanged) { view.dispatch(lifted); return; }
+    for (const step of lifted.steps) tr.step(step);
+    view.dispatch(tr.setSelection(TextSelection.near(tr.doc.resolve(lifted.selection.from))).scrollIntoView());
+  });
+}
+
+export function numberBeforeInput(view: EditorView, event: InputEvent) {
+  if (event.inputType !== 'deleteContentBackward' || event.isComposing || !numberedStart(view))
+    return false;
+  if (event.cancelable) {
+    if (!removeNumber(view)) return false;
+    event.preventDefault();
+    return true;
+  }
+  // WebKit can issue a non-cancelable delete with no keydown. Wait for
+  // its native edit and never apply a second deletion to a changed document.
+  const { doc, selection } = view.state;
+  requestAnimationFrame(() => {
+    if (!view.isDestroyed && view.state.doc === doc && view.state.selection.eq(selection))
+      removeNumber(view);
+  });
+  return false;
 }
 
 // A word includes its leading space, so Undo on "buy milk" leaves "buy".
@@ -45,7 +109,7 @@ export const EditSteps = Extension.create({
   name: 'editSteps',
   priority: 1,
   addProseMirrorPlugins() {
-    return [new Plugin<Run>({
+    return [listWidths, new Plugin<Run>({
       key: run,
       state: {
         init: () => null,

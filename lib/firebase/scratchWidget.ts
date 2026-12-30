@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { gcm } from '@noble/ciphers/aes.js';
 import type { Note } from '../types';
 import { as64, bytes64, seal, unlocked, unseal } from '../vault';
+import { widgetPreview } from './widgetPreview';
 import { ownerRequest, sha } from './ownerRequest';
 
 type Pair = { code: string; note: string };
@@ -14,29 +15,26 @@ async function request(uid: string, method: string, signal: AbortSignal, data?: 
     method, body: data && JSON.stringify(data),
   });
   if (!res.ok || signal.aborted || !unlocked(uid)) throw Error('Widget unavailable');
-  return await res.json() as { wrapped?: string; revision: number };
+  return await res.json() as { wrapped?: string; revision: number; format?: number };
 }
 
-// Bind to one specific staple. Only four short text lines leave the app,
+// Bind to one specific staple. Only a bounded text preview leaves the app,
 // encrypted with a separate key that cannot open any notebook or backup.
 async function publish(uid: string, pair: Pair, note: Note, slug: string, signal: AbortSignal, create = false) {
   if (note.userId !== uid || pair.note !== note.id || note.deletedAt || note.isArchived ||
       note.tabId !== 'staple' || note.title !== 'Scratch') throw Error('Scratch unavailable');
   const [token, secret] = pair.code.split('.');
-  const lines = note.contentPlain.split(/\r?\n/).map(s => s.trim()).filter(Boolean)
-    .slice(0, 4).map(s => Array.from(s).slice(0, 64).join(''));
   const nonce = crypto.getRandomValues(new Uint8Array(12));
-  const data = JSON.stringify({ lines, slug, at: Date.now() });
-  const cipher = gcm(bytes64(secret), nonce).encrypt(new TextEncoder().encode(data));
+  const cipher = gcm(bytes64(secret), nonce).encrypt(widgetPreview(note.content, slug));
   const body = {
-    id: await sha(token), revision: note.revision ?? 0,
+    id: await sha(token), format: 2, revision: note.revision ?? 0,
     box: as64(nonce) + '.' + as64(cipher),
     wrapped: create ? seal(label, pair) : undefined,
   };
   return request(uid, create ? 'POST' : 'PUT', signal, body);
 }
 
-export function useScratchWidget(uid: string, slug: string, server?: ReadonlyMap<string, Note>) {
+export function useScratchWidget(uid: string, slug: string, synced: boolean, server?: ReadonlyMap<string, Note>) {
   const [active, setActive] = useState<Active | null>();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -66,9 +64,9 @@ export function useScratchWidget(uid: string, slug: string, server?: ReadonlyMap
     const controller = new AbortController();
     const { signal } = controller;
     let timer: number;
-    request(uid, 'GET', signal).then(({ wrapped, revision }) => {
+    request(uid, 'GET', signal).then(({ wrapped, revision, format }) => {
       if (signal.aborted || action.current) return;
-      setActive(wrapped ? { ...unseal<Pair>(label, wrapped), revision } : null);
+      setActive(wrapped ? { ...unseal<Pair>(label, wrapped), revision: format === 2 ? revision : -1 } : null);
       setFailed(false);
     }).catch(() => {
       if (signal.aborted) return;
@@ -79,7 +77,9 @@ export function useScratchWidget(uid: string, slug: string, server?: ReadonlyMap
   }, [uid, ready, attempt]);
 
   useEffect(() => {
-    if (!active || !note || busy || !navigator.onLine || (note.revision ?? 0) <= active.revision) return;
+    // Skip intermediate receipts while the owner is still typing. Otherwise
+    // the cooldown can leave an incomplete preview after a rapid series of edits.
+    if (!synced || !active || !note || busy || !navigator.onLine || (note.revision ?? 0) <= active.revision) return;
     const controller = new AbortController();
     const { signal } = controller;
     const timer = window.setTimeout(async () => {
@@ -96,9 +96,31 @@ export function useScratchWidget(uid: string, slug: string, server?: ReadonlyMap
           retry(n => n + 1);
         }
       }
-    }, Math.max(800, lastWrite.current + 90000 - Date.now()));
+    }, Math.max(1800, lastWrite.current + 90000 - Date.now()));
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [active, note, slug, uid, busy]);
+  }, [active, note, slug, uid, busy, synced]);
+
+  // Bypass the normal write cooldown only on an explicit refresh. A matching
+  // revision is a no-op at the Worker, including on repeated taps.
+  async function updateNow() {
+    if (action.current || !active || !note || !synced) return false;
+    const controller = new AbortController();
+    action.current = controller;
+    setBusy(true);
+    try {
+      const { revision } = await publish(uid, active, note, slug, controller.signal);
+      lastWrite.current = Date.now();
+      setActive({ ...active, revision });
+      setFailed(false);
+      return true;
+    } catch {
+      setFailed(true);
+      return false;
+    } finally {
+      action.current = null;
+      setBusy(false);
+    }
+  }
 
   async function toggle() {
     if (action.current || active === undefined || (!active && !note)) return;
@@ -122,6 +144,6 @@ export function useScratchWidget(uid: string, slug: string, server?: ReadonlyMap
       setBusy(false);
     }
   }
-  return { code: active?.code, busy, failed, toggle, refresh: () => retry(n => n + 1),
+  return { code: active?.code, busy, failed, toggle, updateNow, refresh: () => retry(n => n + 1),
     loaded: active !== undefined, available: !!note };
 }

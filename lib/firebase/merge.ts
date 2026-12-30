@@ -2,7 +2,7 @@ import type { Note } from '../types';
 import type { Base } from '../utils/localStorage';
 
 // Only merge when a common base identifies independent edits. Reordered,
-// inserted, repeated, removed and formatted lines need more than position
+// repeated, removed and formatted lines need more than position
 // to establish identity. Preserve both versions if there's any ambiguity.
 function lines(content: string) {
   const rows = content.match(/<p>[^<>\n\r]+<\/p>/g);
@@ -17,9 +17,20 @@ export function mergeChanges(base: Base | undefined, local: Note, remote: Note) 
   if (base.content === remote.content || local.content === remote.content) return { ...local, title };
   if (local.images.length || remote.images.length) return;
   const old = lines(base.content), left = lines(local.content), right = lines(remote.content);
-  if (!old || !left || !right || old.length !== left.length || old.length !== right.length) return;
+  if (!old || !left || !right) return;
   const a = local.contentPlain.split('\n\n'), b = remote.contentPlain.split('\n\n');
-  if (a.length !== old.length || b.length !== old.length) return;
+  if (a.length !== left.length || b.length !== right.length) return;
+  // Both devices appended whole, distinct paragraphs to the same unchanged
+  // original. Keep the server order, then the offline additions. If the
+  // original or either addition overlaps, preserve separate copies instead.
+  if (left.length > old.length && right.length > old.length &&
+      old.every((row, i) => left[i] === row && right[i] === row && a[i] === b[i])) {
+    const combined = [...right, ...left.slice(old.length)];
+    if (new Set(combined).size !== combined.length) return;
+    return { ...remote, title, content: combined.join(''),
+      contentPlain: [...b, ...a.slice(old.length)].join('\n\n') };
+  }
+  if (old.length !== left.length || old.length !== right.length) return;
   const originals = new Set(old);
   const html: string[] = [], text: string[] = [];
   for (let i = 0; i < old.length; i++) {

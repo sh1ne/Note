@@ -1,4 +1,5 @@
 // Scriptable on iPhone. This script never downloads executable code.
+import { drawLines } from './layout.js';
 import { gcm } from '@noble/ciphers/aes.js';
 
 const origin = 'https://noter.ryankrajniak.com';
@@ -22,13 +23,13 @@ async function preview(code) {
 function draw(view, message) {
   const widget = new ListWidget();
   widget.backgroundColor = new Color('#17191c');
-  widget.setPadding(14, 17, 14, 17);
+  widget.setPadding(4, 12, 7, 12);
   widget.url = origin + (view ? '/' + encodeURIComponent(view.slug) + '/scratch' : '/');
   widget.refreshAfterDate = new Date(Date.now() + (view ? 15 : 5) * 60000);
   const header = widget.addStack();
   header.centerAlignContent();
   const title = header.addText('Scratch');
-  title.font = Font.boldSystemFont(16);
+  title.font = Font.boldSystemFont(13);
   title.textColor = new Color('#8de9cb');
   if (view) {
     header.addSpacer();
@@ -36,19 +37,25 @@ function draw(view, message) {
     const time = (date.getHours() % 12 || 12) + ':' + String(date.getMinutes()).padStart(2, '0') +
       (date.getHours() < 12 ? ' AM' : ' PM');
     const label = header.addText((date.getMonth()+1) + '/' + date.getDate() + '  ' + time);
-    label.font = Font.systemFont(12);
+    label.font = Font.systemFont(10);
     label.textColor = new Color('#a5acb6');
   }
-  widget.addSpacer(6);
-  const rows = view?.lines?.length ? view.lines : [message || 'Nothing in Scratch'];
-  for (const line of rows.slice(0, 4)) {
-    const text = widget.addText(line);
-    text.font = Font.systemFont(15);
-    text.textColor = new Color(view ? '#f7f9fa' : '#b5bcc6');
-    text.lineLimit = 1;
-    widget.addSpacer(3);
+  if ((!config.runsInWidget || config.widgetFamily === 'medium') && typeof header.addRefreshButton === 'function') {
+    header.addSpacer(7);
+    header.addRefreshButton('↻');
   }
-  widget.addSpacer();
+  if (view?.lines?.length) {
+    const body = widget.addImage(drawLines(view));
+    body.resizable = true;
+    body.applyFittingContentMode();
+    body.centerAlignImage();
+  } else {
+    widget.addSpacer(4);
+    const text = widget.addText(message || 'Nothing in Scratch');
+    text.font = Font.systemFont(12);
+    text.textColor = new Color('#b5bcc6');
+    widget.addSpacer();
+  }
   return widget;
 }
 
@@ -68,6 +75,17 @@ export async function main() {
     }
     Script.setWidget(widget);
   } else if (config.runsInApp) {
+    // Updating an existing script preserves its Keychain entry. Run it
+    // in the app to check the latest preview without pasting a code again.
+    if (Keychain.contains(keyName)) {
+      try {
+        await draw(await preview(Keychain.get(keyName))).presentMedium();
+        Script.complete();
+        return;
+      } catch {
+        // If access was revoked, offer a replacement code or Forget.
+      }
+    }
     const prompt = new Alert();
     prompt.title = 'Pair Scratch';
     prompt.message = 'Paste the private code from Noter → More → iPhone widget.';

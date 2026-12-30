@@ -10,6 +10,8 @@ import { useScratchWidget } from '@/lib/firebase/scratchWidget';
 import { useAutomaticBackup } from '@/lib/firebase/automaticBackup';
 import { changeTrash } from '@/lib/firebase/trash';
 import { Note } from '@/lib/types';
+import { notePath } from '@/lib/utils/noteHelpers';
+import { navigate } from '@/lib/navigation';
 
 import ErrorMessage from '@/components/common/ErrorMessage';
 import LoadingSpinner from '@/components/common/LoadingSpinner';
@@ -25,12 +27,12 @@ export default function Book({ uid, slug, children }: {
   uid: string; slug: string; children: React.ReactNode;
 }) {
   const [book, setBook] = useState<BookData>();
-  const [conflict, setConflict] = useState('');
+  const [conflict, setConflict] = useState<Note>();
   const [error, setError] = useState('');
   const confirmed = !!book?.fresh && !error && book.server?.size === book.notes.length &&
     book.notes.every(n => sameVersion(n, book.server?.get(n.id)));
   const sync = usePendingSync(confirmed);
-  const widget = useScratchWidget(uid, slug, book?.server);
+  const widget = useScratchWidget(uid, slug, sync.status === 'Synced: Firebase', book?.server);
   const history = useAutomaticBackup(uid, !!book?.fresh && !error, book?.notes);
   const [attempt, restart] = useState(0);
   useEffect(() => {
@@ -125,7 +127,7 @@ export default function Book({ uid, slug, children }: {
       if (saved?.notebookId !== notebookId || saved.userId !== uid) return;
       if (copy) {
         knownIds?.add(copy.id);
-        setConflict(copy.title);
+        setConflict(copy);
       }
       knownIds?.add(saved.id);
       void local().catch(failed);
@@ -192,8 +194,10 @@ export default function Book({ uid, slug, children }: {
       <button className="ml-2 underline" onClick={()=>setMoveFailed(false)}>Dismiss</button>
     </div>}
     {conflict && <div className="p-3 text-amber-200 bg-gray-900" role="alert">
-      Edited on two devices. Your edits are in All Notes as “{conflict}”.
-      <button className="ml-3 underline" onClick={() => setConflict('')}>Dismiss</button>
+      Both versions kept. Your edits are in All Notes.
+      <button className="ml-3 underline" disabled={!book.notes.some(n => n.id === conflict.id)}
+        onClick={() => { navigate.push(notePath(slug, conflict)); setConflict(undefined); }}>Open my copy</button>
+      <button className="ml-3 underline" onClick={() => setConflict(undefined)}>Dismiss</button>
     </div>}
     {error && <button onClick={retry} className="shrink-0 p-2 text-sm bg-amber-100 text-amber-950">{error} Retry</button>}
     {children}

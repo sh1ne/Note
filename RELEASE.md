@@ -45,7 +45,8 @@ The live site is [Noter](https://noter.ryankrajniak.com/) with [Now](https://not
 - [ ] Verify encrypted records contain no readable notebook name, title, note body or image link.
 - [ ] Verify the Home Screen icon from Safari opens Now in the default notebook, including after changing the default.
 - [ ] Open Now from Safari and the installed app. Time the launch and unlock separately. After idle lock, confirm that AutoFill offers the passphrase and that the email login is still separate.
-- [ ] With test data, pair **More → iPhone widget** in Scriptable. Confirm the Medium preview shows up to four nonempty lines and opens the paired Scratch note. Check an update from Windows once iOS refreshes. Verify **Turn off** revokes access.
+- [ ] With test data, pair **More → iPhone widget** in Scriptable. Verify bold, underline, wrapping and more than four rows on Medium. Try 18 short entries and confirm the two columns read top to bottom. Tap the text to open Scratch.
+- [ ] Replace the script on a paired phone. After a desktop edit, tap **Update preview** and **↻**. Verify the edit appears without pairing again. Verify **Turn off** revokes access.
 - [ ] Type three words quickly. Tap Undo three times and check that one word disappears per tap. Redo all three. Paste a phrase, then Undo once.
 - [ ] Start a second numbered item. Press Backspace at the start with and without text. The first item keeps its number and the second returns to the left margin.
 - [ ] On iPhone, swipe left from the text until Done turns mint and release. Confirm Undo restores the line. Check a short swipe, sliding back and vertical scrolling leave it in place.
@@ -62,7 +63,9 @@ The live site is [Noter](https://noter.ryankrajniak.com/) with [Now](https://not
 - [ ] Check + and More in portrait and landscape. Confirm only one tab is highlighted, a custom note appears between + and Scratch, and tapping above the buttons leaves the keyboard closed. Dismiss Find and Share by tapping outside each. Tap below text, then tap inside a word. Verify caret position and that the action bar and title stay visible with the keyboard open.
 - [ ] Verify text and pictures on desktop, iPhone Safari and the installed web app. Check a camera photo and a screenshot in both directions.
 - [ ] Edit offline, wait for Saved here · Offline, close the app, reopen and unlock offline. Reconnect with the app open. Check for exactly one updated note.
-- [ ] Confirm simultaneous edits produce a conflict copy and preserve both versions.
+- [ ] Add different plain paragraphs at the end of an unchanged plain note on both devices. Verify both additions survive reconnect.
+- [ ] Edit the same line differently on both devices while one is offline. Reconnect and choose **Open my copy**. Verify both versions are accessible.
+- [ ] On iPhone, type offline with the keyboard open. The header stays still and the final line scrolls above the keyboard controls.
 - [ ] Check lists, formatting, search, theme, font, notebook management and an encrypted export opened in the offline viewer.
 - [ ] Check the save indicator with a text edit and a photo. Delete disposable notes from All Notes, verify the confirmed count, then restore one from another device. Cancel Empty Trash and confirm all remaining notes are still there. Only test permanent deletion with disposable records in isolation.
 - [ ] If any release fails, keep local copies intact. Revert app commits only to a compatible encrypted build. Do not relax permission rules to recover access.

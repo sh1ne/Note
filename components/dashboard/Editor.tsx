@@ -254,13 +254,11 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
 
   return (
     <div className="editor-shell bg-bg-primary text-text-primary" inert={sending} aria-busy={sending}>
-      {status === 'Not saved' ? (
+      {status === 'Not saved' && (
         <div role="alert" className="p-3 bg-red-900 text-white">
           Unable to save. Keep this tab open and copy your text.
           <button className="underline ml-3" onClick={retry}>Retry</button>
         </div>
-      ) : !isOnline && status !== 'Saving' && !isEditingTitle && (
-        <p className="p-2 text-center text-xs text-amber-200">Keep Noter open when you reconnect to sync with Firebase.</p>
       )}
       {/* Header Bar */}
       <div className={`relative shrink-0 notebook-header bg-bg-primary border-b border-bg-secondary ${showFind || showShareMenu ? 'z-[60]' : 'z-20'}`}>
@@ -277,7 +275,7 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
               </svg>
             </button>
           </div>
-          <div className="flex-1 flex items-center justify-center">
+          <div className="min-w-0 flex-1 flex items-center justify-center">
             <SyncStatus status={feedback} />
           </div>
           <div className="flex items-center">

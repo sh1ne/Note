@@ -167,7 +167,7 @@ async function widget(request, store) {
   if (active && active.uid !== user.uid) return reply(403);
   const previous = active && await store.get(previewKey(active.id), 'json');
   if (method === 'GET') return reply(200, active
-    ? { wrapped: active.wrapped, revision: previous?.revision ?? -1 } : {});
+    ? { wrapped: active.wrapped, revision: previous?.revision ?? -1, format: previous?.format ?? 1 } : {});
   if (method === 'DELETE') {
     if (active) {
       await store.delete(pairingKey);
@@ -183,15 +183,19 @@ async function widget(request, store) {
   if (!data || typeof data.id !== 'string' || !/^[a-f0-9]{64}$/.test(data.id) ||
       !isBox(data.box) || !Number.isSafeInteger(data.revision) || data.revision < 0) return reply(400);
   const { id, revision, box, wrapped } = data;
+  const format = data.format === 2 ? 2 : 1;
   if (method === 'POST') {
     if (active) return reply(409);
     if (!isBox(wrapped)) return reply(400);
   } else {
     // Delayed writes from a previously paired device cannot re-enable the widget.
     if (active?.id !== id) return reply(409);
-    if (previous && previous.revision >= revision) return reply(200, { revision: previous.revision });
+    // Allow a one-time format upgrade without editing the note or re-pairing.
+    if (previous && (previous.revision > revision ||
+        (previous.revision === revision && (previous.format ?? 1) >= format)))
+      return reply(200, { revision: previous.revision });
   }
-  await store.put(previewKey(id), JSON.stringify({ revision, box }), { expirationTtl: 30 * 86400 });
+  await store.put(previewKey(id), JSON.stringify({ revision, box, format }), { expirationTtl: 30 * 86400 });
   if (method === 'POST') await store.put(pairingKey, JSON.stringify({ uid: user.uid, id, wrapped }));
   return reply(200, { revision });
 }

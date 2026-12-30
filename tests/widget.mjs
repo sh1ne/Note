@@ -6,18 +6,39 @@ import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
 
 const script = await readFile('out/noter-widget.js', 'utf8');
-const key = randomBytes(32), iv = randomBytes(12);
+const key = randomBytes(32);
 const token = randomBytes(32).toString('base64');
 const code = token + '.' + key.toString('base64');
-const data = { slug:'my-notebook', at: Date.now(), lines:['Read 📘','Buy milk','Write','Run'] };
-const cipher = createCipheriv('aes-256-gcm',key,iv);
-const encrypted = Buffer.concat([cipher.update(JSON.stringify(data)),cipher.final(),cipher.getAuthTag()]);
-let box = iv.toString('base64') + '.' + encrypted.toString('base64');
+const data = { slug:'my-notebook', at: Date.now(), lines:['Meal prep: today','Buy milk','Write','Run', ...Array.from({length:14}, (_,i) => 'Row '+i)],
+  styles:['3333333333'] };
+function seal(view) {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm',key,iv);
+  const encrypted = Buffer.concat([cipher.update(JSON.stringify(view)),cipher.final(),cipher.getAuthTag()]);
+  return iv.toString('base64') + '.' + encrypted.toString('base64');
+}
+let box = seal(data);
 const keys = new Map();
 let screen;
 let hits = 0;
+class Size { constructor(x,y) { this.x=x; this.y=y; } }
+class Canvas {
+  texts = [];
+  rects = [];
+  setTextColor() {}
+  setFillColor() {}
+  setFont(font) { this.font = font; }
+  drawText(text, pos) { this.texts.push({ text, pos, font:this.font }); }
+  fillRect(rect) { this.rects.push(rect); }
+  getImage() { return this; }
+}
 class Stack {
   rows = [];
+  addImage(canvas) {
+    this.canvas = canvas;
+    return {applyFittingContentMode() {}, centerAlignImage() {}};
+  }
+  addRefreshButton(name) { this.refresh = name; }
   setPadding() {}
   addSpacer() {}
   addStack() { return this; }
@@ -31,7 +52,9 @@ async function run(family) {
     config: {runsInApp: !family, runsInWidget: !!family, widgetFamily: family},
     Keychain: {contains: k => keys.has(k), get: k => keys.get(k), set: (k,v) => keys.set(k,v)},
     Script: {setWidget: w => { screen = w; }, complete() {}},
-    ListWidget: Stack, Color: class {}, Font: { systemFont() {}, boldSystemFont() {} },
+    ListWidget: Stack, Color: class {}, Font: { systemFont() {}, boldSystemFont() {},
+      boldMonospacedSystemFont: n => 'bold '+n, regularMonospacedSystemFont: n => 'regular '+n },
+    DrawContext:Canvas, Point:Size, Size, Rect:class { constructor(x,y,w,h) { Object.assign(this,{x,y,w,h}); } },
     Alert: class {
       addSecureTextField() {} addAction() {} addCancelAction() {}
       async presentAlert() { return 0; }
@@ -55,13 +78,29 @@ async function run(family) {
   return screen;
 }
 assert.equal((await run('medium')).rows[1], 'Run Scratch in Scriptable to pair');
-assert.deepEqual((await run()).rows.slice(2), data.lines);
+assert.equal((await run()).canvas.texts[0].text,'Meal prep:');
 assert.equal(keys.size,1);
 const medium = await run('medium');
-assert.deepEqual(medium.rows.slice(2), data.lines);
+assert.equal(medium.refresh,'↻');
+const {texts, rects} = medium.canvas;
+assert.equal(texts[0].font,'bold 12');
+assert.equal(texts[1].font,'regular 12');
+assert.equal(texts[1].text,' today');
+assert.equal(texts.at(-1).text,'Row 13');
+assert(texts.at(-1).pos.x>150 && texts.every(t=>t.pos.y+14<=132));
+assert(rects.some(rect=>rect.h<1 && rect.w>71 && rect.w<74));
+assert.equal((await run()).canvas.texts[0].text,'Meal prep:');
 assert.equal(medium.url,'https://noter.ryankrajniak.com/my-notebook/scratch');
 assert.equal((await run('accessoryRectangular')).rows[1],'Choose Medium');
-assert.equal(hits,2);
+assert.equal(hits,3);
+const sentence = 'A longer entry should wrap onto several lines without splitting a word or losing the end of the text.';
+box = seal({...data,lines:[sentence,'One more'],styles:[]});
+const wide = (await run('medium')).canvas.texts;
+assert.equal(wide.map(t=>t.text).join(' '), sentence+' One more');
+assert(wide.length>=4 && wide.every(t=>t.pos.x===2 && t.text.length<=45));
+// The installed script can read a first-generation preview before Noter upgrades it.
+box = seal({slug:'my-notebook', at:Date.now(),lines:['Original']});
+assert.equal((await run('medium')).canvas.texts[0].text,'Original');
 box = box.slice(0,17) + (box[17] === 'A' ? 'B' : 'A') + box.slice(18);
 assert.deepEqual((await run('medium')).rows, ['Scratch','Preview unavailable']);
-console.log('PASS Scriptable bundle with simulated pairing, decryption, link, Lock Screen exclusion and damaged data');
+console.log('PASS Scriptable bundle with simulated pairing, bold, underline, 18 lines, refresh, link, Lock Screen exclusion and damaged data');

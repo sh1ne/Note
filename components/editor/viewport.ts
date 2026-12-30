@@ -10,7 +10,10 @@ export function revealCaret(view: EditorView) {
   if (!page || !view.hasFocus() || !view.state.selection.empty) return false;
   const bounds = page.getBoundingClientRect();
   const pos = view.coordsAtPos(view.state.selection.head);
-  if (pos.bottom > bounds.bottom) page.scrollTop += pos.bottom - bounds.bottom + 8;
+  const inset = Math.min(parseFloat(getComputedStyle(page).scrollPaddingBottom) || 8,
+    Math.max(0, bounds.height - (pos.bottom - pos.top) - 12));
+  const bottom = bounds.bottom - inset;
+  if (pos.bottom > bottom + 1) page.scrollTop += pos.bottom - bottom;
   else if (pos.top < bounds.top) page.scrollTop -= bounds.top - pos.top + 8;
   return true;
 }
@@ -48,6 +51,7 @@ export function useEditorViewport(editor: Editor | null) {
       target.addEventListener('scroll', update);
     }
     frame.addEventListener('focusin', focusChanged);
+    viewport.addEventListener('scrollend', update);
     frame.addEventListener('focusout', focusChanged);
     frame.addEventListener('input', update);
     return () => {
@@ -58,6 +62,7 @@ export function useEditorViewport(editor: Editor | null) {
         target.removeEventListener('scroll', update);
       }
       frame.removeEventListener('focusin', focusChanged);
+      viewport.removeEventListener('scrollend', update);
       frame.removeEventListener('focusout', focusChanged);
       frame.removeEventListener('input', update);
       frame.style.removeProperty('--visible-height');

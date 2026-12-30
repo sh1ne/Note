@@ -7,7 +7,7 @@ import { closeHistory } from '@tiptap/pm/history';
 import PhotoViewer from './PhotoViewer';
 import LineControls from './LineControls';
 import { TaskFields } from './taskFields';
-import { EditSteps, removeNumber } from './editSteps';
+import { EditSteps, removeNumber, numberBeforeInput } from './editSteps';
 import { useEffect } from 'react';
 import StarterKit from '@tiptap/starter-kit';
 import TextAlign from '@tiptap/extension-text-align';
@@ -99,12 +99,7 @@ export default function RichTextEditor({
         !event.metaKey && !event.altKey && !event.ctrlKey && removeNumber(view),
       handleDOMEvents: {
         // iOS software keyboards can send beforeinput without a keydown.
-        beforeinput(view, event) {
-          if (!event.cancelable || event.isComposing || event.inputType !== 'deleteContentBackward' ||
-              !removeNumber(view)) return false;
-          event.preventDefault();
-          return true;
-        },
+        beforeinput: numberBeforeInput,
       },
       // Only a single empty paragraph needs a hint. Avoid scanning every row.
       decorations({ doc }) {
@@ -161,7 +156,7 @@ export default function RichTextEditor({
       <EditorToolbar editor={editor} />
       <PhotoViewer editor={editor} />
       <div className="editor-scroll">
-        <div className="writing-surface p-4">
+        <div className="writing-surface pt-3 pb-4 pl-2">
           <EditorContent editor={editor} />
           <LineControls editor={editor} />
         </div>
@@ -217,22 +212,23 @@ export default function RichTextEditor({
         .tiptap ul[data-type="taskList"] li > div > p[style*="text-align: justify"] {
           text-align: justify !important;
         }
-        /* Bullet and ordered list styling */
+        /* Let the browser paint the real marker. Keep only its digits,
+           period and a small gap in the gutter, even at larger font sizes. */
         .tiptap ul:not([data-type="taskList"]) {
-          list-style-type: disc;
-          padding-left: 1.5rem;
-          margin: 0.5rem 0;
-        }
-        .tiptap ul:not([data-type="taskList"]) li {
-          margin: 0.25rem 0;
+          list-style: disc outside;
+          padding-inline-start: 1.1em;
+          margin: 0;
         }
         .tiptap ol {
-          list-style-type: decimal;
-          padding-left: 1.5rem;
-          margin: 0.5rem 0;
+          list-style: decimal outside;
+          font-variant-numeric: tabular-nums;
+          --number-width: 1ch;
+          padding-inline-start: calc(var(--number-width) + .65em);
+          margin: 0;
         }
-        .tiptap ol li {
-          margin: 0.25rem 0;
+        .tiptap :is(ol,ul:not([data-type="taskList"])) > li {
+          margin: 0;
+          padding: 0;
         }
         /* Image styling - default max-width for images without explicit width */
         .tiptap img {
