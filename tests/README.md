@@ -37,6 +37,8 @@ PAGES_TEST_BIN="$(command -v wrangler)" bash tests/emulators.sh
 
 The test harness serves a temporary copy of the export, enabling loopback connections only in that copy. It checks the Cloudflare response header before the tests. Never publish an emulator build.
 
+The Pages run includes [widget.mjs](widget.mjs), which runs the generated clipboard script with simulated Scriptable APIs, and [backup.mjs](backup.mjs), which checks viewer permissions, stale writes and revocation alongside archive rotation. Browser tests pair the widget, independently decrypt its preview and verify that turning it off blocks reads. Use a physical iPhone to check Home Screen rendering and iOS refresh timing.
+
 ## Public hosting check
 
 Run `python3 tests/hosting.py` from the production checkout with curl on your path. This read-only check requests the public site at `noter.ryankrajniak.com`. It checks response policies, login and signup routing, the shortcut, icons, service worker and recovery reader. It uses no credentials and makes no Firebase requests. Run the emulator suite separately to test signed-in behavior.

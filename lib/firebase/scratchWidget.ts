@@ -1,0 +1,127 @@
+import { useEffect, useRef, useState } from 'react';
+import { gcm } from '@noble/ciphers/aes.js';
+import type { Note } from '../types';
+import { as64, bytes64, seal, unlocked, unseal } from '../vault';
+import { ownerRequest, sha } from './ownerRequest';
+
+type Pair = { code: string; note: string };
+type Active = Pair & { revision: number };
+const label = 'scratch-widget:v1';
+const random = () => as64(crypto.getRandomValues(new Uint8Array(32)));
+
+async function request(uid: string, method: string, signal: AbortSignal, data?: object) {
+  const res = await ownerRequest(uid, '/api/widget', signal, {
+    method, body: data && JSON.stringify(data),
+  });
+  if (!res.ok || signal.aborted || !unlocked(uid)) throw Error('Widget unavailable');
+  return await res.json() as { wrapped?: string; revision: number };
+}
+
+// Bind to one specific staple. Only four short text lines leave the app,
+// encrypted with a separate key that cannot open any notebook or backup.
+async function publish(uid: string, pair: Pair, note: Note, slug: string, signal: AbortSignal, create = false) {
+  if (note.userId !== uid || pair.note !== note.id || note.deletedAt || note.isArchived ||
+      note.tabId !== 'staple' || note.title !== 'Scratch') throw Error('Scratch unavailable');
+  const [token, secret] = pair.code.split('.');
+  const lines = note.contentPlain.split(/\r?\n/).map(s => s.trim()).filter(Boolean)
+    .slice(0, 4).map(s => Array.from(s).slice(0, 64).join(''));
+  const nonce = crypto.getRandomValues(new Uint8Array(12));
+  const data = JSON.stringify({ lines, slug, at: Date.now() });
+  const cipher = gcm(bytes64(secret), nonce).encrypt(new TextEncoder().encode(data));
+  const body = {
+    id: await sha(token), revision: note.revision ?? 0,
+    box: as64(nonce) + '.' + as64(cipher),
+    wrapped: create ? seal(label, pair) : undefined,
+  };
+  return request(uid, create ? 'POST' : 'PUT', signal, body);
+}
+
+export function useScratchWidget(uid: string, slug: string, server?: ReadonlyMap<string, Note>) {
+  const [active, setActive] = useState<Active | null>();
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [attempt, retry] = useState(0);
+  const ready = !!server;
+  const lastWrite = useRef(0);
+  const action = useRef<AbortController | null>(null);
+  const note = server && (active ? server.get(active.note) :
+    [...server.values()].find(n => n.tabId === 'staple' && n.title === 'Scratch'));
+
+  useEffect(() => {
+    const refresh = () => retry(n => n + 1);
+    window.addEventListener('online', refresh);
+    const resume = () => { if (!document.hidden) refresh(); };
+    document.addEventListener('visibilitychange', resume);
+    return () => {
+      window.removeEventListener('online', refresh);
+      document.removeEventListener('visibilitychange', resume);
+      action.current?.abort();
+    };
+  }, []);
+
+  // Read the wrapped pairing on launch, resume or reconnect. Never block
+  // opening, saving, Firebase receipts or backup rotation on a widget request.
+  useEffect(() => {
+    if (!ready || !navigator.onLine) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    let timer: number;
+    request(uid, 'GET', signal).then(({ wrapped, revision }) => {
+      if (signal.aborted || action.current) return;
+      setActive(wrapped ? { ...unseal<Pair>(label, wrapped), revision } : null);
+      setFailed(false);
+    }).catch(() => {
+      if (signal.aborted) return;
+      setFailed(true);
+      timer = window.setTimeout(() => retry(n => n + 1), 60000);
+    });
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [uid, ready, attempt]);
+
+  useEffect(() => {
+    if (!active || !note || busy || !navigator.onLine || (note.revision ?? 0) <= active.revision) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const timer = window.setTimeout(async () => {
+      try {
+        const { revision } = await publish(uid, active, note, slug, signal);
+        if (signal.aborted) return;
+        lastWrite.current = Date.now();
+        setActive({ ...active, revision });
+        setFailed(false);
+      } catch {
+        if (!signal.aborted) {
+          setFailed(true);
+          lastWrite.current = Date.now();
+          retry(n => n + 1);
+        }
+      }
+    }, Math.max(800, lastWrite.current + 90000 - Date.now()));
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [active, note, slug, uid, busy]);
+
+  async function toggle() {
+    if (action.current || active === undefined || (!active && !note)) return;
+    const controller = new AbortController();
+    action.current = controller;
+    setBusy(true);
+    try {
+      if (active) {
+        await request(uid, 'DELETE', controller.signal);
+        setActive(null);
+      } else if (note) {
+        const pair = { note: note.id, code: random() + '.' + random() };
+        const { revision } = await publish(uid, pair, note, slug, controller.signal, true);
+        setActive({ ...pair, revision });
+      }
+      setFailed(false);
+    } catch {
+      setFailed(true);
+    } finally {
+      action.current = null;
+      setBusy(false);
+    }
+  }
+  return { code: active?.code, busy, failed, toggle, refresh: () => retry(n => n + 1),
+    loaded: active !== undefined, available: !!note };
+}

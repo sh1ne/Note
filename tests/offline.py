@@ -802,7 +802,7 @@ def webkit_smoke(pw):
         caret_and_keyboard(p)
         tab(p,'More')
         expect(p.get_by_text('Delete All Notes')).to_have_count(0)
-        expect(p.locator('.more-item > summary')).to_have_count(3)
+        expect(p.locator('.more-item > summary')).to_have_count(4)
         idle_lock(p)
         expect(p.locator('[name=phrase]')).to_be_visible()
         expect(p.locator('nav')).to_have_count(0)
@@ -1115,18 +1115,73 @@ def sync_proof(p):
     print('PASS mismatched content with empty queue and identical revision blocks green status')
 
 
+def widget_setup(p, browser):
+    if not os.environ.get('PAGES_TEST_BIN'):
+        return
+    url = URL + '/api/widget'
+    def panel():
+        tab(p, 'More')
+        p.locator('summary').filter(has_text='iPhone widget').tap()
+    def button(name):
+        return p.get_by_role('button', name=name, exact=True)
+    new_lines(p, ['First', '', 'Second 🥐', 'Third', 'Fourth','Private fifth'])
+    panel()
+    button('Copy script').tap()
+    assert p.evaluate("window.testCopy.startsWith('// Noter Scratch for Scriptable')")
+    button('Enable preview').tap()
+    button('Copy pairing code').tap()
+    code = p.evaluate("window.testCopy")
+    token,key = code.split('.')
+    assert len(token)==len(key)==44
+    auth = {'X-Noter-Widget':token}
+    assert p.request.get(url).status==401
+    assert p.request.get(URL+'/api/backup',headers=auth).status==401
+    def read():
+        response = p.request.get(url, headers=auth)
+        assert response.ok and list(response.json())==['box']
+        return p.evaluate("""async ([box,secret]) => {
+          const decode=s=>Uint8Array.from(atob(s), c=>c.charCodeAt(0));
+          const [iv, data] = box.split('.').map(decode);
+          const key=await crypto.subtle.importKey('raw', decode(secret), 'AES-GCM', false, ['decrypt']);
+          const bytes=await crypto.subtle.decrypt({name:'AES-GCM', iv}, key, data);
+          return JSON.parse(new TextDecoder().decode(bytes));
+        }""", [response.json()['box'],key])
+    original = read()
+    assert original['lines']==['First','Second 🥐','Third','Fourth'],original
+    assert original['slug']==p.url.split('/')[3]
+    tab(p, 'Scratch')
+    with p.expect_response(lambda r: r.url==url and r.request.method=='PUT',timeout=25000) as update:
+        new_lines(p, ['Changed on device'])
+    assert update.value.ok
+    assert read()['lines']==['Changed on device']
+    panel()
+    button('Turn off').tap()
+    expect(button('Enable preview')).to_be_enabled()
+    assert p.request.get(url, headers=auth).status==401
+    tab(p,'Scratch')
+    synced(p)
+    print('PASS',browser,'opt-in, encrypted four-line widget, independent decryption, automatic update and revocation')
+
+
 def edit_steps(p, browser):
     area=p.locator('.tiptap')
     undo=p.get_by_title('Undo',exact=True)
     redo=p.get_by_title('Redo',exact=True)
     new_lines(p,['Keep'])
-    p.keyboard.type(' abc')
-    for expected in ['Keep ab','Keep a','Keep ','Keep']:
+    p.keyboard.type(' abc two th')
+    p.wait_for_timeout(650)  # A mid-word pause must not split a step.
+    p.keyboard.type('ree!')
+    for expected in ['Keep abc two','Keep abc','Keep']:
         undo.tap()
         assert area.text_content().replace('\xa0',' ')==expected, area.inner_html()
-    for expected in ['Keep ','Keep a','Keep ab','Keep abc']:
+    for expected in ['Keep abc','Keep abc two','Keep abc two three!']:
         redo.tap()
         assert area.text_content().replace('\xa0',' ')==expected, area.inner_html()
+    undo.tap()
+    undo.tap()
+    p.keyboard.insert_text(' pasted phrase')
+    undo.tap()
+    expect(area).to_have_text('Keep abc')
     p.keyboard.press('Enter')
     p.keyboard.insert_text('One action')
     undo.tap()
@@ -1138,7 +1193,15 @@ def edit_steps(p, browser):
     undo.tap()
     expect(area).to_have_text('Keep abc')
     synced(p)
-    print('PASS',browser,'rapid per-keystroke Undo and Redo, paste, Enter and Backspace')
+    p.get_by_title('Select All',exact=True).tap()
+    p.keyboard.type('Buy milk today')
+    for expected in ['Buy milk','Buy','Keep abc']:
+        undo.tap()
+        expect(area).to_have_text(expected)
+    redo.tap()
+    expect(area).to_have_text('Buy')
+    synced(p)
+    print('PASS',browser,'word-by-word Undo and Redo, selection replacement, paste, Enter and Backspace')
     for text in ['', 'Second']:
         new_lines(p,['First'])
         p.get_by_title('Numbered List',exact=True).tap()
@@ -1523,6 +1586,7 @@ def send_and_merge(pw, setup=False):
         sign_in(p,signup=setup)
         synced(p)
         sync_proof(p)
+        widget_setup(p,'chromium')
         edit_steps(p,'chromium')
         plan_lines(p,'chromium')
         copy_gestures(p)
@@ -1582,6 +1646,7 @@ def send_and_merge(pw, setup=False):
             try:
                 mobile=page_for(wk.new_context(viewport={'width':390,'height':844},is_mobile=True,has_touch=True))
                 sign_in(mobile)
+                widget_setup(mobile,'webkit')
                 edit_steps(mobile,'webkit')
                 plan_lines(mobile,'webkit')
                 line_gestures(mobile,'webkit')

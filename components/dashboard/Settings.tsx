@@ -27,6 +27,7 @@ import { useTabNavigation } from '@/hooks/useTabNavigation';
 import { newNote } from '@/lib/utils/noteHelpers';
 
 import { getSyncQueue } from '@/lib/utils/localStorage';
+import WidgetSetup from './WidgetSetup';
 import BackupPicker from './BackupPicker';
 import { backup } from '@/lib/firebase/storage';
 import { completeBackup } from '@/lib/firebase/automaticBackup';
@@ -35,6 +36,7 @@ const icons = {
   Notebooks: 'M5 3h13a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H5zM9 3v18M3 7h3M3 12h3M3 17h3',
   Appearance: 'M3 18 9 5l6 13M5 14h8M16 10c5-2 5 1 5 4v4m0-4c-8-1-6 7 0 3',
   'Backup': 'M7 18a5 5 0 0 1-.9-9.9A6.2 6.2 0 0 1 18 9a4.5 4.5 0 0 1 0 9M12 12v9m-3-3 3 3 3-3',
+  'iPhone widget': 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM7 9h6m-6 5h10',
   Trash: 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7',
 };
 function Icon({ name }: { name: keyof typeof icons }) {
@@ -59,18 +61,19 @@ function Section({
   children,
   hint,
 }: {
-  title: 'Notebooks' | 'Appearance' | 'Backup';
+  title: Exclude<keyof typeof icons, 'Trash'>;
   children: React.ReactNode;
   hint?: string;
 }) {
+  const [open, setOpen] = useState(false);
   return (
-    <details name="settings" className="more-item">
+    <details name="settings" className="more-item" onToggle={e => setOpen(e.currentTarget.open)}>
       <summary>
         <Icon name={title} />
         {title}
         <span>{hint}</span>
       </summary>
-      <div className="px-4 pb-4 space-y-3 text-sm">{children}</div>
+      <div className="px-4 pb-4 space-y-3 text-sm">{title === 'iPhone widget' && !open ? null : children}</div>
     </details>
   );
 }
@@ -447,6 +450,9 @@ export default function MorePage() {
                 {exporting ? 'Preparing…' : 'Save encrypted copy'}
               </button>
             )}
+          </Section>
+          <Section title="iPhone widget">
+            {isOnline ? <WidgetSetup /> : <p>Reconnect to set up your widget.</p>}
           </Section>
           <button
             className="more-trash"

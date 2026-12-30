@@ -67,13 +67,18 @@ def verify(path):
 if __name__ == "__main__":
     with TemporaryDirectory() as folder:
         output = Path(folder, "response")
-        code = subprocess.check_output([
-            "curl", "-q", "-sS", "--max-time", "20", "--proto", "=https", "-o", str(output),
-            "-w", "%{http_code}", ORIGIN + "/api/backup"
-        ], text=True)
-        if code != "401" or output.read_bytes() != b"{}":
-            raise ValueError("Signed-out backup requests must be denied")
-        print("PASS /api/backup signed out")
+        for route in ('/api/backup', '/api/widget'):
+            code = subprocess.check_output([
+                "curl", "-q", "-sS", "--max-time", "20", "--proto", "=https", "-o", str(output),
+                "-w", "%{http_code}", ORIGIN + route
+            ], text=True)
+            if code != "401" or output.read_bytes() != b"{}":
+                raise ValueError(f"Signed-out requests must be denied at {route}")
+            print("PASS", route, "signed out")
+    code, _, script = request('/noter-widget.js')
+    if code != 200 or not script.startswith(b'// Noter Scratch for Scriptable'):
+        raise ValueError("Missing Scriptable widget")
+    print("PASS /noter-widget.js")
     routes = ["/", "/base/now", "/notebook", "/login", "/signup", *("/" + f for f in FILES)]
     with ThreadPoolExecutor(max_workers=4) as pool:
         for route in pool.map(verify, routes):

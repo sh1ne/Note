@@ -45,7 +45,8 @@ The live site is [Noter](https://noter.ryankrajniak.com/) with [Now](https://not
 - [ ] Verify encrypted records contain no readable notebook name, title, note body or image link.
 - [ ] Verify the Home Screen icon from Safari opens Now in the default notebook, including after changing the default.
 - [ ] Open Now from Safari and the installed app. Time the launch and unlock separately. After idle lock, confirm that AutoFill offers the passphrase and that the email login is still separate.
-- [ ] Type three letters quickly. Tap Undo three times and check that one letter disappears per tap. Redo all three. Paste a phrase, then Undo once.
+- [ ] With test data, pair **More → iPhone widget** in Scriptable. Confirm the Medium preview shows up to four nonempty lines and opens the paired Scratch note. Check an update from Windows once iOS refreshes. Verify **Turn off** revokes access.
+- [ ] Type three words quickly. Tap Undo three times and check that one word disappears per tap. Redo all three. Paste a phrase, then Undo once.
 - [ ] Start a second numbered item. Press Backspace at the start with and without text. The first item keeps its number and the second returns to the left margin.
 - [ ] On iPhone, swipe left from the text until Done turns mint and release. Confirm Undo restores the line. Check a short swipe, sliding back and vertical scrolling leave it in place.
 - [ ] With a test note, turn off Wi-Fi and cellular, edit and switch sections. Reconnect, wait for Synced and verify the exact text from a second device. Repeat in the opposite direction.
@@ -73,5 +74,5 @@ The live site is [Noter](https://noter.ryankrajniak.com/) with [Now](https://not
 - [ ] Choose **Save encrypted copy**. Open that file in the offline reader and confirm the test text and picture are readable without restoring over live notes.
 - [ ] On a disposable notebook, select a dated copy under More → Backup and cancel. Confirm a restore and verify the text, photos, Trash and pre-restore copy on a second device.
 - [ ] Edit the test note, allow five minutes with the app open and check both versions.
-- [ ] Confirm a signed-out request to `/api/backup` returns 401 and no archive data.
+- [ ] Confirm a signed-out request to each of `/api/backup` and `/api/widget` returns 401 and no archive data.
 - [ ] Verify the bottom row touches the screen edge with the keyboard closed. Tap the bottom of a short note, type and verify Back, Undo and sync stay visible in the installed iPhone app.

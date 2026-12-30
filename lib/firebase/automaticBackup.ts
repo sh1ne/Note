@@ -3,7 +3,8 @@ import { useEffect, useRef, useState } from 'react';
 import { getSyncQueue } from '../utils/localStorage';
 import type { Note, Notebook } from '../types';
 import { unlocked, unseal } from '../vault';
-import { auth, db } from './config';
+import { db } from './config';
+import { ownerRequest, sha } from './ownerRequest';
 import { readNote } from './firestore';
 import { backup } from './storage';
 import { applyArchive, inspectArchive, checkReady, RestoreError, type Archive } from './restore';
@@ -14,39 +15,9 @@ const initial: History = { versions: [], message: 'Waiting for Firebase' };
 const tooLarge = 'Cloud backup exceeds 24 MB. Save an encrypted copy below.';
 const interval = 5 * 60_000;
 
-async function sha(value: string) {
-  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
-  return Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, '0')).join('');
-}
-
 async function request(uid: string, path: string, signal: AbortSignal, body?: string, revision?: string) {
-  const user = auth.currentUser;
-  if (user?.uid !== uid || !unlocked(uid)) throw Error('Locked');
-  const token = await user.getIdToken();
-  if (!unlocked(uid) || auth.currentUser !== user || signal.aborted) throw Error('Locked');
-  const response = await fetch('/api/backup' + path, {
-    method: body ? 'POST' : 'GET',
-    cache: 'no-store',
-    credentials: 'omit',
-    redirect: 'error',
-    mode: 'same-origin',
-    // WebKit sends a null Origin for a POST under no-referrer. Send only
-    // the site origin to this same-origin endpoint, never the note URL.
-    referrerPolicy: 'strict-origin',
-    headers: {
-      Authorization: 'Bearer ' + token,
-      ...(body
-        ? {
-            'Content-Type': 'application/json',
-            'X-Noter-Revision': revision!,
-          }
-        : {}),
-    },
-    signal:
-      typeof AbortSignal.any === 'function'
-        ? AbortSignal.any([signal, AbortSignal.timeout(90000)])
-        : signal,
-    body,
+  const response = await ownerRequest(uid, `/api/backup${path}`, signal, {
+    method: body ? 'POST' : 'GET', body, revision,
   });
   if (response.status === 413) throw Error(tooLarge);
   if (!response.ok || !response.headers.get('Content-Type')?.includes('application/json'))

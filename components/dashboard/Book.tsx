@@ -6,6 +6,7 @@ import { auth, db } from '@/lib/firebase/config';
 import { getNotebookBySlug, readNote } from '@/lib/firebase/firestore';
 import { cacheRemote, getAllNotesLocally, getNotebookBySlugLocally, IncompleteNotebook, sameVersion } from '@/lib/utils/localStorage';
 import { usePendingSync } from '@/components/common/SyncStatus';
+import { useScratchWidget } from '@/lib/firebase/scratchWidget';
 import { useAutomaticBackup } from '@/lib/firebase/automaticBackup';
 import { changeTrash } from '@/lib/firebase/trash';
 import { Note } from '@/lib/types';
@@ -14,7 +15,7 @@ import ErrorMessage from '@/components/common/ErrorMessage';
 import LoadingSpinner from '@/components/common/LoadingSpinner';
 
 type BookData = { notebookId: string; notes: Note[]; fresh: boolean; server?: ReadonlyMap<string, Note> };
-type Actions = { history?: ReturnType<typeof useAutomaticBackup>; moving: boolean; moved: number; moveToTrash: (notes: Note[]) => Promise<boolean> };
+type Actions = { widget?: ReturnType<typeof useScratchWidget>; history?: ReturnType<typeof useAutomaticBackup>; moving: boolean; moved: number; moveToTrash: (notes: Note[]) => Promise<boolean> };
 const BookContext = createContext<BookData & Actions & { sync: ReturnType<typeof usePendingSync> }>({
   notebookId: '', notes: [], fresh: false, sync: {online: false, status: 'Checking'},
   moving: false, moved: 0, moveToTrash: async () => false});
@@ -29,6 +30,7 @@ export default function Book({ uid, slug, children }: {
   const confirmed = !!book?.fresh && !error && book.server?.size === book.notes.length &&
     book.notes.every(n => sameVersion(n, book.server?.get(n.id)));
   const sync = usePendingSync(confirmed);
+  const widget = useScratchWidget(uid, slug, book?.server);
   const history = useAutomaticBackup(uid, !!book?.fresh && !error, book?.notes);
   const [attempt, restart] = useState(0);
   useEffect(() => {
@@ -178,7 +180,7 @@ export default function Book({ uid, slug, children }: {
   }
   const retry = () => { setError(''); restart(x => x + 1); };
   if (!book) return error ? <ErrorMessage message={error} onRetry={retry} /> : <LoadingSpinner message="Opening notebook…" />;
-  return <BookContext.Provider value={{...book, sync, history, fresh: book.fresh && !error, moving, moved, moveToTrash}}>
+  return <BookContext.Provider value={{...book, sync, widget, history, fresh: book.fresh && !error, moving, moved, moveToTrash}}>
     <div className="book-frame">
     {history.failed && book.fresh && (
       <div role="alert" className="shrink-0 bg-amber-100 text-amber-950 px-3 py-1 text-center text-sm font-semibold">

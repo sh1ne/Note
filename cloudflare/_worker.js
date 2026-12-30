@@ -1,4 +1,4 @@
-// Only the backup API runs on Pages Functions. No admin credentials or decryption keys.
+// Only backups and the optional Scratch widget run on Pages Functions. No admin credentials or decryption keys.
 const project = 'note-3cc91';
 const documents =
   'https://firestore.googleapis.com/v1/projects/' + project + '/databases/(default)/documents/';
@@ -137,10 +137,71 @@ async function handle(request, store) {
   return reply(201, saved);
 }
 
+// Single-owner, opt-in Scratch preview. Only the owner can change the pairing.
+// The viewer can fetch one encrypted preview, never the wrapped pairing code,
+// note records, Firebase credentials or backup archives.
+const pairingKey = 'scratch/pairing/v1';
+const previewKey = id => 'scratch/view/' + id;
+const isBox = value => typeof value === 'string' &&
+  /^[a-zA-Z0-9+/]{16}\.[a-zA-Z0-9+/]{22,4096}={0,2}$/.test(value);
+
+async function widget(request, store) {
+  const origin = request.headers.get('Origin');
+  if (origin && origin !== new URL(request.url).origin) return reply(403);
+  if (!store) return reply(503);
+  const { method, headers } = request;
+  if (headers.has('X-Noter-Widget')) {
+    const token = headers.get('X-Noter-Widget');
+    if (method !== 'GET' || !/^[a-zA-Z0-9+/]{43}=$/.test(token)) return reply(401);
+    const id = await digest(token);
+    const active = await store.get(pairingKey, 'json');
+    if (active?.id !== id) return reply(401);
+    const view = await store.get(previewKey(id), 'json');
+    return view ? reply(200, { box: view.box }) : reply(404);
+  }
+
+  if (!['GET', 'POST', 'PUT', 'DELETE'].includes(method)) return reply(405);
+  const user = await owner(request);
+  if (!user) return reply(401);
+  const active = await store.get(pairingKey, 'json');
+  if (active && active.uid !== user.uid) return reply(403);
+  const previous = active && await store.get(previewKey(active.id), 'json');
+  if (method === 'GET') return reply(200, active
+    ? { wrapped: active.wrapped, revision: previous?.revision ?? -1 } : {});
+  if (method === 'DELETE') {
+    if (active) {
+      await store.delete(pairingKey);
+      await store.delete(previewKey(active.id));
+    }
+    return reply(200);
+  }
+
+  const length = Number(headers.get('Content-Length'));
+  if (!length || length > 6144 || headers.get('Content-Type') !== 'application/json' ||
+      headers.has('Content-Encoding')) return reply(400);
+  const data = await request.json().catch(() => null);
+  if (!data || typeof data.id !== 'string' || !/^[a-f0-9]{64}$/.test(data.id) ||
+      !isBox(data.box) || !Number.isSafeInteger(data.revision) || data.revision < 0) return reply(400);
+  const { id, revision, box, wrapped } = data;
+  if (method === 'POST') {
+    if (active) return reply(409);
+    if (!isBox(wrapped)) return reply(400);
+  } else {
+    // Delayed writes from a previously paired device cannot re-enable the widget.
+    if (active?.id !== id) return reply(409);
+    if (previous && previous.revision >= revision) return reply(200, { revision: previous.revision });
+  }
+  await store.put(previewKey(id), JSON.stringify({ revision, box }), { expirationTtl: 30 * 86400 });
+  if (method === 'POST') await store.put(pairingKey, JSON.stringify({ uid: user.uid, id, wrapped }));
+  return reply(200, { revision });
+}
+
 export default {
   async fetch(request, env) {
-    if (new URL(request.url).pathname !== '/api/backup') return env.ASSETS.fetch(request);
+    const path = new URL(request.url).pathname;
+    if (path !== '/api/backup' && path !== '/api/widget') return env.ASSETS.fetch(request);
     try {
+      if (path === '/api/widget') return await widget(request, env.NOTER_BACKUPS);
       return await handle(request, env.NOTER_BACKUPS);
     } catch {
       return reply(503);

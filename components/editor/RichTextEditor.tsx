@@ -49,7 +49,7 @@ export default function RichTextEditor({
       TaskFields,
       EditSteps,
       StarterKit.configure({
-        history: { depth: 200 },
+        history: { depth: 200, newGroupDelay: Number.MAX_SAFE_INTEGER },
         // Exclude codeBlock from StarterKit since we're not using it
         codeBlock: false,
         // Ensure bulletList and orderedList are enabled

@@ -23,5 +23,6 @@ if [[ -n "${PAGES_TEST_BIN:-}" ]]; then
   curl -fsSI http://127.0.0.1:3111/base/now | grep -i 'x-noter-host: cloudflare-pages'
 fi
 node tests/backup.mjs
+if [[ -n "${PAGES_TEST_BIN:-}" ]]; then node tests/widget.mjs; fi
 node tests/permissions.cjs
 python3 -u tests/offline.py

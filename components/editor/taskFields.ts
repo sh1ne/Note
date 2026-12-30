@@ -75,7 +75,7 @@ export const TaskFields = Extension.create({
             tr.setNodeMarkup(pos, undefined, { ...node.attrs, priority: null, minutes: null });
           return false;
         });
-        return tr.docChanged ? tr : null;
+        return tr.docChanged ? tr.setMeta('taskCleanup', true) : null;
       },
     })];
   },

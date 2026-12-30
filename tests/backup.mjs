@@ -106,3 +106,45 @@ assert.equal((await call('?id=' + versions[0].id)).status, 502);
 console.log(
   'PASS backup rotation, duplicate suppression, failed uploads, corrupt downloads and access checks',
 );
+
+// The preview shares a KV binding with archives, never keys or read credentials.
+const widgetStore = new Map();
+const sandbox = { NOTER_BACKUPS: {
+  get: key => JSON.parse(widgetStore.get(key) ?? 'null'),
+  put: (key, value) => { widgetStore.set(key, value); },
+  delete: key => widgetStore.delete(key),
+}};
+const credential = btoa('f'.repeat(32));
+const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(credential));
+const payload = { id: Buffer.from(hash).toString('hex'), box: fixture.box, wrapped: fixture.box, revision: 2 };
+const viewer = { 'X-Noter-Widget': credential };
+const api = (method, data, headers = {Authorization: token}) => {
+  const body = data && JSON.stringify(data);
+  return worker.fetch(new Request('https://example.test/api/widget', { method, body, headers: {
+    ...headers, 'Content-Type': 'application/json', 'Content-Length': String(body?.length || 0),
+  } }), sandbox);
+};
+assert.equal((await api('GET', null, {})).status,401);
+assert.equal((await api('POST',payload,{Authorization:token,Origin:'https://other.test'})).status,403);
+assert.equal((await api('POST',{...payload,box:'Read my notes'})).status,400);
+assert.equal((await api('PUT',payload)).status,409);
+broad = true;
+assert.equal((await api('POST',payload)).status,401);
+broad = false;
+assert.equal((await api('POST',payload)).status,200);
+assert.equal((await api('POST',payload)).status,409);
+assert([...widgetStore.keys()].every(key => key.startsWith('scratch/')));
+assert.deepEqual(await (await api('GET')).json(), { wrapped: fixture.box, revision:2 });
+assert.equal((await api('GET',null,{'X-Noter-Widget':btoa('z'.repeat(32))})).status,401);
+for (const method of ['POST','PUT','DELETE'])
+  assert.equal((await api(method,payload,viewer)).status,401);
+assert.equal((await api('PUT',{...payload, revision:1,box:fixture.box+'aaaa'})).status,200);
+assert.deepEqual(await (await api('GET',null,viewer)).json(), {box:fixture.box});
+const changed = fixture.box + 'cccc';
+assert.equal((await api('PUT',{...payload,revision:3,box:changed})).status,200);
+assert.deepEqual(await (await api('GET',null,viewer)).json(), {box:changed});
+assert.equal((await api('DELETE')).status,200);
+assert.equal(widgetStore.size,0);
+assert.equal((await api('GET',null,viewer)).status,401);
+assert.equal((await api('PUT',payload)).status,409);
+console.log('PASS widget access, scope, stale updates, revocation and backup separation');
