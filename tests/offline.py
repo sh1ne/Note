@@ -1036,6 +1036,27 @@ def new_lines(p, values):
     synced(p)
 
 
+def drag(p, browser, start, stop, cancel=False, preview=None):
+    x,y=start
+    if browser=='chromium':
+        session=p.context.new_cdp_session(p)
+        def touch(kind,x=0,y=0):
+            session.send('Input.dispatchTouchEvent',{'type':kind, 'touchPoints':
+                [] if kind in ['touchEnd','touchCancel'] else [{'x':x,'y':y}]})
+        touch('touchStart',x,y)
+        for i in range(1,7):
+            touch('touchMove',round(x+(stop[0]-x)*i/6),round(y+(stop[1]-y)*i/6))
+        if preview: preview()
+        touch('touchCancel' if cancel else 'touchEnd')
+        session.detach()
+    else:
+        p.mouse.move(x,y)
+        p.mouse.down()
+        p.mouse.move(*stop,steps=6)
+        if preview: preview()
+        p.mouse.up()
+
+
 def plan_lines(p, browser):
     rows=p.locator('.tiptap > p')
     grips=p.locator('[data-line-index]')
@@ -1057,9 +1078,22 @@ def plan_lines(p, browser):
     slider=sheet.get_by_role('slider')
     slider.focus()
     p.keyboard.press('End')
-    for _ in range(6):p.keyboard.press('ArrowLeft')
+    for _ in range(12):p.keyboard.press('ArrowLeft')
     expect(sheet.locator('output')).to_have_text('5h')
     assert sheet.bounding_box()['height']<230
+    expect(button('Off')).to_have_count(0)
+    assert slider.bounding_box()['height'] >= 44
+    b=slider.bounding_box()
+    x,y=round(b['x']+b['width']*.7),round(b['y']+6)
+    drag(p,browser,(x,y),(x,y-12))
+    expect(sheet.locator('output')).to_have_text('5h 15m')
+    drag(p,browser,(x,y),(x,y+12))
+    expect(sheet.locator('output')).to_have_text('5h')
+    drag(p,browser,(x,y),(round(b['x']+b['width']-1),y+2))
+    expect(sheet.locator('output')).to_have_text('8h')
+    slider.focus()
+    for _ in range(12):p.keyboard.press('ArrowLeft')
+    expect(sheet.locator('output')).to_have_text('5h')
     p.touchscreen.tap(14,80)
     expect(sheet).to_have_count(0)
     ranked=['Third line','First line','Second line','Fourth line']
@@ -1074,6 +1108,21 @@ def plan_lines(p, browser):
     expect(p.locator('.time-badge')).to_have_count(0)
     p.get_by_title('Redo',exact=True).tap()
     expect(rows).to_have_text(ranked)
+    assert grips.first.bounding_box()['width'] <= 24
+    def adjust_time(dy, cancel=False):
+        bounds=grips.first.locator('.time-badge').bounding_box()
+        x=round(bounds['x']+bounds['width']/2)
+        y=round(bounds['y']+bounds['height']/2)
+        drag(p,browser,(x,y),(x,y+dy),cancel)
+    if browser=='chromium':
+        adjust_time(36,True)
+        expect(grips.first.locator('.time-badge')).to_have_text('5h')
+    adjust_time(-12)
+    expect(grips.first.locator('.time-badge')).to_have_text('5h 15m')
+    expect(rows).to_have_text(ranked)
+    adjust_time(12)
+    expect(grips.first.locator('.time-badge')).to_have_text('5h')
+    print('PASS',browser,'slider axes, inline estimate, 15-minute steps and stable line order')
     edit(3,7)
     edit(3,7)
     edit(3,estimate='15m')
@@ -1082,8 +1131,9 @@ def plan_lines(p, browser):
     expect(p.locator('.rank-badge')).to_have_text(['10','7','7'])
     expect(p.locator('.time-badge')).to_have_text(['5h','15m'])
     grips.first.tap()
-    button('Clear priority').tap()
-    button('Clear estimate').tap()
+    button('Clear both').tap()
+    expect(sheet.locator('output')).to_have_text('None')
+    expect(sheet.locator('.plan-levels [aria-pressed=true]')).to_have_count(0)
     button('Cancel').tap()
     expect(rows.first).to_have_attribute('data-priority','10')
     synced(p)
@@ -1106,18 +1156,19 @@ def plan_lines(p, browser):
     edit(2,9,'30m')
     expect(rows).to_have_text(['Ordinary line','','Buy milk','Section two'])
     grips.nth(1).tap()
-    button('Clear priority').tap()
-    button('Clear estimate').tap()
+    button('Clear both').tap()
+    expect(sheet.locator('output')).to_have_text('None')
+    expect(sheet.locator('.plan-levels [aria-pressed=true]')).to_have_count(0)
     button('Done').tap()
     expect(p.locator('.time-badge,.rank-badge')).to_have_count(0)
     print('PASS',browser,'blank group boundaries and optional field removal')
     long_task='Check the appointment time and call back before Friday. ' * 3 + 'Done'
     new_lines(p,[long_task,'Next task'])
     # The same two slider steps cover a compact time and a wider mixed estimate.
-    for preset,label in [('Off','10m'), ('1h','1h 30m')]:
+    for preset,label in [(None,'10m'), ('1h','1h 30m')]:
         grips.first.tap()
-        if preset == 'Off': button('Priority 8').tap()
-        button(preset).tap()
+        if preset: button(preset).tap()
+        else: button('Priority 8').tap()
         slider.focus()
         for _ in range(2): p.keyboard.press('ArrowRight')
         expect(sheet.locator('output')).to_have_text(label)
@@ -1188,7 +1239,9 @@ def copy_gestures(p):
     expect(p.locator('.line-controls')).to_have_attribute('data-hold','ready')
     assert not p.evaluate('window.testCopy')
     touch('End')
-    expect(p.get_by_text('Line copied',exact=True)).to_be_visible()
+    notice=p.get_by_text('Line copied',exact=True)
+    expect(notice).to_be_visible()
+    expect(notice).to_be_hidden(timeout=1400)
     assert p.evaluate('window.testCopy')=='Call the shop'
     expect(p.locator('.task-plan')).to_have_count(0)
     p.evaluate('window.testCopy=null')
@@ -1227,15 +1280,15 @@ def copy_gestures(p):
       document.execCommand=()=>false
     }""")
     long_press()
-    retry=p.get_by_role('button',name='Copy line',exact=True)
-    expect(retry).to_be_visible()
-    p.evaluate("() => { navigator.clipboard.writeText=window.originalWrite }")
-    retry.tap()
-    p.wait_for_function("window.testCopy==='Call the shop'")
-    p.evaluate("() => { document.execCommand=window.originalCommand }")
+    expect(p.get_by_text('Use Copy on the selection',exact=True)).to_be_visible()
+    expect(p.get_by_text('Copy line',exact=True)).to_have_count(0)
+    expect(notice).to_be_hidden()
+    assert p.evaluate("String(getSelection())")=='Call the shop'
+    p.evaluate("() => { navigator.clipboard.writeText=window.originalWrite; document.execCommand=window.originalCommand }")
+    p.keyboard.press('ArrowRight')
     expect(p.locator('.tiptap > p')).to_have_text(['Read mail','Call the shop','Stretch'])
     session.detach()
-    print('PASS denied clipboard write, plain-text paste and single-tap retry')
+    print('PASS denied clipboard write, plain-text paste and native selection fallback')
     print('PASS instant grip feedback, long press line and handle copy only that line, vertical movement cancels')
 
 
@@ -1248,41 +1301,30 @@ def line_gestures(p, browser):
     def center(item):
         box=item.bounding_box()
         return (round(box['x']+box['width']/2), round(box['y']+box['height']/2))
-    def drag(start, stop, cancel=False):
-        x,y=start
-        if browser=='chromium':
-            session=p.context.new_cdp_session(p)
-            def touch(kind,x=0,y=0):
-                session.send('Input.dispatchTouchEvent',{'type':kind, 'touchPoints':
-                    [] if kind in ['touchEnd','touchCancel'] else [{'x':x,'y':y}]})
-            touch('touchStart',x,y)
-            for i in range(1,7):
-                touch('touchMove',round(x+(stop[0]-x)*i/6),round(y+(stop[1]-y)*i/6))
-            touch('touchCancel' if cancel else 'touchEnd')
-            session.detach()
-        else:
-            p.mouse.move(x,y)
-            p.mouse.down()
-            p.mouse.move(*stop,steps=6)
-            p.mouse.up()
     x,y=center(handles.first)
     _,last=center(handles.last)
-    drag((x,y),(x,last+9))
+    def check_preview():
+        expect(p.locator('.line-drag')).to_be_visible()
+        expect(p.locator('.line-drag')).to_have_text(lines[0])
+        expect(p.locator('.line-drop')).to_be_visible()
+        expect(rows).to_have_text(lines)
+    drag(p,browser,(x,y),(x,last+9),preview=check_preview)
+    expect(p.locator('.line-drag')).to_be_hidden()
     expect(rows).to_have_text(lines[1:]+lines[:1])
     p.get_by_title('Undo',exact=True).tap()
     expect(rows).to_have_text(lines)
     p.get_by_title('Redo',exact=True).tap()
     expect(rows).to_have_text(lines[1:]+lines[:1])
-    drag((x,last),(x,y-8))
+    drag(p,browser,(x,last),(x,y-8))
     expect(rows).to_have_text(lines)
     print('PASS',browser,'ordinary Enter lines, drag in both directions and undo/redo')
     if browser=='chromium':
         x,y=center(rows.nth(1))
-        drag((x,y),(x-44,y))
+        drag(p,browser,(x,y),(x-44,y))
         expect(rows).to_have_text(lines)
-        drag((x,y),(x-115,y),True)
+        drag(p,browser,(x,y),(x-115,y),True)
         expect(rows).to_have_text(lines)
-        drag((x,y),(x-115,y))
+        drag(p,browser,(x,y),(x-115,y))
         expect(rows).to_have_text([lines[0],lines[2]])
         p.get_by_title('Undo',exact=True).tap()
         expect(rows).to_have_text(lines)
@@ -1295,7 +1337,7 @@ def line_gestures(p, browser):
     expect(items.first.locator('input')).to_be_checked()
     x,y=center(handles.first)
     _,last=center(handles.last)
-    drag((x,y),(x,last+10))
+    drag(p,browser,(x,y),(x,last+10))
     expect(items).to_have_text(lines[1:]+lines[:1])
     expect(items.last.locator('input')).to_be_checked()
     synced(p)

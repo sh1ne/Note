@@ -46,9 +46,11 @@ The live site is [Noter](https://noter.ryankrajniak.com/) with [Now](https://not
 - [ ] Verify the Home Screen icon from Safari opens Now in the default notebook, including after changing the default.
 - [ ] Open Now from Safari and the installed app. Time the launch and unlock separately. After idle lock, confirm that AutoFill offers the passphrase and that the email login is still separate.
 - [ ] Hold a photo, zoom, pan and close it. Scroll over the photo and check that it stays closed.
-- [ ] Hold a text line and its grip. Verify the full line highlights before movement, and only the line text reaches the clipboard on release. Check that dragging and swiping do not overwrite the clipboard.
+- [ ] Hold a text line or its grip for a quarter second. Confirm the highlight, release and check **Line copied** disappears within a second. Paste elsewhere and verify only the line text was copied.
+- [ ] Drag a long line up and down by the dots. Verify the preview follows the finger, the mint marker matches where it lands and Undo restores the order. Dragging and swiping should leave the clipboard alone.
 - [ ] Tap the grip on a long task, choose priority 8 and 10 minutes, then tap outside. Check that the task moves above lower ranks. The number, outlined time and dots should line up with the first line. Wrapped text should stay clear of all three.
-- [ ] Change the estimate to 1h 30m and check for clipping on a narrow screen. Reopen and verify **Cancel** discards changes. Check a blank separator and a checked item.
+- [ ] Drag the 10m badge up to 15m. In the panel pick 4h, drag up to 4h 15m, then slide horizontally. Verify the line stays in place and the badge fits a narrow screen.
+- [ ] Tap **Clear both** then **Cancel** and verify both values survive. Repeat with **Done** and verify both are gone after reopening. Check a blank separator and a checked item.
 - [ ] On iPhone, select two words with the native handles and tap Send text. Confirm the iOS selection menu disappears and both rows fit and both destinations in each row are reachable from Now.
 - [ ] Select All and toggle all four text styles. Undo and redo them individually. Use the purple button to copy two selected words to a different list. Check that the source is unchanged and only those words were appended. Cut them to a third list and verify both notes after a refresh.
 - [ ] Drag a paragraph and a checklist item. Swipe a text line left and undo it. Confirm ordinary scrolling, selecting text and touching a picture leave their contents intact.

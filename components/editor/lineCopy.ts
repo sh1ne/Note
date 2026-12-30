@@ -24,17 +24,16 @@ function copyEvent(text: string) {
   }
 }
 
-// Start inside the release handler. On a fresh retry tap give the synchronous
-// event the first chance. Neither path reads the clipboard.
-export async function copyLineText(node: Node, retry = false) {
+// Start in touchend while the browser still recognizes the user gesture.
+// Never read back the user's clipboard to verify a write.
+export async function copyLineText(node: Node) {
   const text = node.textBetween(0, node.content.size, '\n',
     leaf => leaf.type.name === 'hardBreak' ? '\n' : '');
   if (!text.trim()) return false;
-  if (retry && copyEvent(text)) return true;
   try {
     await navigator.clipboard.writeText(text);
     return true;
   } catch {
-    return !retry && copyEvent(text);
+    return copyEvent(text);
   }
 }

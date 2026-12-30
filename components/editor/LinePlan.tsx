@@ -5,7 +5,8 @@ import { Selection } from '@tiptap/pm/state';
 import { closeHistory } from '@tiptap/pm/history';
 import type { Editor } from '@tiptap/react';
 import { useEffect, useRef, useState } from 'react';
-import { details, duration, estimates, priorities } from './taskFields';
+import { details, priorities } from './taskFields';
+import TimeEstimate from './TimeEstimate';
 
 export type PlanTarget = { doc: Node; pos: number; group: number; node: Node };
 function canSort(node: Node) {
@@ -13,7 +14,7 @@ function canSort(node: Node) {
     !node.content.content.some(child => child.type.name === 'image');
 }
 
-function apply(editor: Editor, row: PlanTarget, priority: number, minutes: number) {
+export function applyPlan(editor: Editor, row: PlanTarget, priority: number, minutes: number) {
   const { doc, pos, group, node } = row;
   if (editor.isDestroyed || editor.view.composing || editor.state.doc !== doc || doc.nodeAt(pos) !== node)
     return;
@@ -47,8 +48,9 @@ function apply(editor: Editor, row: PlanTarget, priority: number, minutes: numbe
   editor.view.dispatch(closeHistory(editor.state.tr));
   const el = editor.view.nodeDOM(newPos);
   if (el instanceof HTMLElement) {
-    el.scrollIntoView({ block: 'nearest' });
-    el.animate([{backgroundColor:'#2eb99845'}, {backgroundColor:'transparent'}], {duration: 560});
+    if (newPos !== pos) el.scrollIntoView({ block: 'nearest' });
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
+      el.animate([{ backgroundColor: '#2eb99845' }, { backgroundColor: 'transparent' }], 280);
   }
 }
 
@@ -64,7 +66,7 @@ export default function LinePlan({ editor, row, close }: { editor: Editor; row: 
   }, []);
   function save() {
     close();
-    apply(editor, row, priority, minutes);
+    applyPlan(editor, row, priority, minutes);
   }
   return (
     <dialog ref={dialog} className="task-plan" aria-label="Line details"
@@ -78,25 +80,14 @@ export default function LinePlan({ editor, row, close }: { editor: Editor; row: 
           <button type="button" onClick={save}>Done</button>
         </header>
         <div className="plan-field">Priority
-          <button type="button" aria-label="Clear priority" onClick={() => setPriority(0)}
-            disabled={!priority}>{priority ? 'Clear' : 'None'}</button>
+          <button type="button" disabled={!priority && !minutes}
+            onClick={() => { setPriority(0); setMinutes(0); }}>Clear both</button>
         </div>
         <div className="plan-levels">
           {priorities.map(n => <button key={n} type="button" data-rank={n} aria-label={'Priority ' + n}
             aria-pressed={priority === n} onClick={() => setPriority(priority === n ? 0 : n)}>{n}</button>)}
         </div>
-        <div className="plan-field">
-          <label htmlFor="task-time">Estimate</label>
-          <output htmlFor="task-time">{minutes ? duration(minutes) : 'None'}</output>
-          {!!minutes && <button type="button" aria-label="Clear estimate" onClick={() => setMinutes(0)}>Clear</button>}
-        </div>
-        <input id="task-time" type="range" min={0} max={estimates.length-1} step={1}
-          value={estimates.indexOf(minutes)} aria-valuetext={minutes ? duration(minutes) : 'None'}
-          onChange={e => setMinutes(estimates[Number(e.currentTarget.value)])}/>
-        <div className="time-stops">
-          {[0, 15, 30, 60, 120, 240, 480].map(value => <button type="button" key={value}
-            onClick={() => setMinutes(value)} aria-pressed={minutes === value}>{value ? duration(value) : 'Off'}</button>)}
-        </div>
+        <TimeEstimate minutes={minutes} onChange={setMinutes} />
       </div>
     </dialog>
   );

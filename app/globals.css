@@ -396,18 +396,19 @@ body:has(.editor-shell) {
 
 /* Keep the drag targets outside the caret and text selection area. */
 .writing-surface {
+  --grip-width: 24px;
   --rank-width: 20px;
   --time-width: 34px;
   --badge-gap: 4px;
   position: relative;
-  padding-right: 34px;
+  padding-right: var(--grip-width);
 }
 .line-controls { position: absolute; inset: 0; pointer-events: none; user-select: none; }
 .line-controls button {
   position: absolute;
   right: 0;
-  min-width: 34px; padding-inline: 3px 9px; gap: 5px;
-  display: flex; justify-content: flex-end; align-items: center;
+  width: var(--grip-width); padding: 0;
+  display: flex; justify-content: center; align-items: center;
   pointer-events: auto;
   touch-action: none;
   color: var(--text-secondary);
@@ -416,7 +417,49 @@ body:has(.editor-shell) {
 }
 .line-controls button:is(:active,:hover,:focus-visible) { opacity: 1; color: #2eb998; }
 .line-controls button:active { cursor: grabbing; }
-.line-drop { position:absolute; inset-inline:12px; height:3px; background:#2eb998; border-radius:2px; }
+/* Drag feedback stays out of the document and moves without reflow. */
+.line-drag {
+  position: absolute;
+  top: 0;
+  inset-inline: 8px 30px;
+  z-index: 2;
+  padding: 5px 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: inherit;
+  line-height: 20px;
+  color: var(--text-primary);
+  background: var(--bg-secondary);
+  border: 1px solid #36c59eaa;
+  border-radius: 9px;
+  box-shadow: 0 4px 14px #0004;
+}
+.line-controls[data-drag="time"] .line-drag {
+  left: auto;
+  right: var(--grip-width);
+  font-variant-numeric: tabular-nums;
+  border-color: #699acc;
+}
+.line-controls[data-drag="line"] .line-highlight { background: #80929a26; }
+.line-drop {
+  position: absolute;
+  inset-inline: 10px;
+  height: 2px;
+  background: #2eb998;
+  border-radius: 2px;
+  transform: translateY(-1px);
+  z-index: 3;
+}
+.line-drop::before {
+  content: '';
+  position: absolute;
+  top: -2px;
+  width: 6px;
+  height: 6px;
+  background: inherit;
+  border-radius: 50%;
+}
 .line-controls[data-done]::after {
   content: 'Done';
   position: absolute;
@@ -460,8 +503,9 @@ body:has(.editor-shell) {
 .line-badges {
   position: absolute;
   top: 0;
-  right: 32px;
+  right: calc(var(--grip-width) - 1px);
   display: inline-flex;
+  direction: ltr;
   gap: var(--badge-gap);
   align-items: center;
 }
@@ -469,7 +513,7 @@ body:has(.editor-shell) {
   height: min(100%, 1.5em);
   align-self: flex-start;
 }
-.line-controls button svg { opacity: .68; margin-left: 2px; }
+.line-controls button svg { opacity: .68; flex: none; }
 .line-controls button:is(:hover,:active) svg { opacity: 1; }
 .line-highlight {
   position: absolute;
@@ -493,11 +537,14 @@ body:has(.editor-shell) {
   line-height: 1;
 }
 .time-badge {
+  position: relative;
+  cursor: ns-resize;
   width: var(--time-width);
   color: #bedcff;
   border: 1px solid #557aa0;
   background: #457fc824;
 }
+.time-badge::after { content: ''; position: absolute; inset: -3px 0; }
 [data-theme="light"] .time-badge {
   color: #214f7b;
   border-color: #80a6ca;
@@ -532,7 +579,6 @@ body:has(.editor-shell) {
   font-size: 14px;
   pointer-events: none;
 }
-.line-notice button { pointer-events: auto; min-height: 36px; padding: 0 12px; font-weight: 600; }
 .task-plan {
   --accent: #78e1c4;
   background: var(--bg-secondary);
@@ -551,19 +597,54 @@ body:has(.editor-shell) {
 [data-theme="light"] .task-plan { --accent: #086952; }
 .task-plan::backdrop { background: #0008; }
 .task-plan > div { padding: 0 10px 4px; }
-.task-plan header, .plan-field, .time-stops { display: flex; align-items: center; gap: 12px; }
+.task-plan header, .plan-field { display: flex; align-items: center; gap: 12px; }
 .task-plan header { border-bottom: 1px solid color-mix(in srgb, var(--text-primary) 13%, transparent); }
 .task-plan header strong { flex: 1; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; text-align: center; }
 .task-plan button { min-height: 36px; touch-action: manipulation; border-radius: 9px; }
 .task-plan header button { color: var(--text-secondary); min-height: 40px; min-width: 44px; }
 .task-plan header button:last-child { color: var(--accent); font-weight: 700; }
 .plan-field { min-height: 30px; font-weight: 600; }
-.plan-field button { margin-left: auto; min-width: 44px; min-height: 31px; font-size: 13px; color: var(--text-secondary); font-weight: 400; }
+.plan-field button:disabled { visibility: hidden; }
+.plan-field button { margin-left: auto; min-width: 70px; min-height: 31px; font-size: 13px; color: var(--text-secondary); font-weight: 400; }
 .plan-field output { color: var(--accent); font-variant-numeric: tabular-nums; }
 .plan-levels, .time-stops { display: grid; grid-template-columns: repeat(10, 1fr); gap: 3px; }
 .plan-levels button { background: var(--bg-primary); font-weight: 600; box-shadow: inset 0 -3px var(--rank); }
 .plan-levels button[aria-pressed="true"] { box-shadow: none; }
-.task-plan input { display: block; width: 100%; height: 30px; accent-color: var(--accent); margin: 0; cursor: pointer; }
-.time-stops { grid-template-columns: repeat(7,1fr); color: var(--text-secondary); font-size: 13px; }
+.estimate-slide {
+  touch-action: none;
+  cursor: ew-resize;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.estimate-slide .plan-field { min-height: 26px; padding-top: 5px; }
+.estimate-slide input {
+  --thumb: 26px;
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 44px;
+  margin: 0;
+  pointer-events: none;
+  background: linear-gradient(var(--accent),var(--accent)) left center no-repeat,
+    linear-gradient(var(--text-secondary),var(--text-secondary)) center / 100% 5px no-repeat;
+}
+.estimate-slide input:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
+.estimate-slide input::-webkit-slider-thumb {
+  appearance: none;
+  width: var(--thumb);
+  height: var(--thumb);
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 1px 4px #0005;
+}
+.estimate-slide input::-moz-range-thumb {
+  width: var(--thumb);
+  height: var(--thumb);
+  border: none;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.time-stops { grid-template-columns: repeat(6,1fr); color: var(--text-secondary); font-size: 13px; }
 .time-stops button[aria-pressed="true"] { color: var(--accent); background: var(--bg-primary); font-weight: 600; }
 .task-plan button:enabled:active { background-color: color-mix(in srgb, var(--accent) 28%, transparent); }

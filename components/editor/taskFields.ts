@@ -17,8 +17,20 @@ export function justTyping(tr: Transaction) {
 
 // Both values live in the encrypted rich text. No second list of tasks, IDs,
 // dates or clear-text metadata. Lists keep the values on their first paragraph.
-export const estimates = [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 75, 90, 105, 120,
-  150, 180, 210, 240, 270, 300, 330, 360, 390, 420, 450, 480];
+// Five-minute steps through one hour, then quarter hours through eight hours.
+export const estimates = [
+  ...Array.from({ length: 13 }, (_, i) => i * 5),
+  ...Array.from({ length: 28 }, (_, i) => 60 + (i + 1) * 15),
+];
+
+export function timeAt(index: number) {
+  return estimates[Math.max(0, Math.min(estimates.length - 1, Math.round(index)))];
+}
+
+export function timeAfterDrag(startIndex: number, pixelsUp: number) {
+  return timeAt(startIndex + Math.sign(pixelsUp) * Math.round(Math.abs(pixelsUp) / 12));
+}
+
 export const priorities = Array.from({ length: 10 }, (_, i) => i + 1);
 function field(name: string, values: number[]) {
   const attr = 'data-' + name;
