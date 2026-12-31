@@ -183,7 +183,7 @@ async function widget(request, store) {
   if (!data || typeof data.id !== 'string' || !/^[a-f0-9]{64}$/.test(data.id) ||
       !isBox(data.box) || !Number.isSafeInteger(data.revision) || data.revision < 0) return reply(400);
   const { id, revision, box, wrapped } = data;
-  const format = data.format === 2 ? 2 : 1;
+  const format = data.format === 3 ? 3 : data.format === 2 ? 2 : 1;
   if (method === 'POST') {
     if (active) return reply(409);
     if (!isBox(wrapped)) return reply(400);

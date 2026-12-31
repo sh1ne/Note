@@ -37,7 +37,7 @@ PAGES_TEST_BIN="$(command -v wrangler)" bash tests/emulators.sh
 
 The test harness serves a temporary copy of the export, enabling loopback connections only in that copy. It checks the Cloudflare response header before the tests. Never publish an emulator build.
 
-The Pages run includes [widget.mjs](widget.mjs), which runs the generated clipboard script with simulated Scriptable APIs, and [backup.mjs](backup.mjs), which checks viewer permissions, stale writes and revocation alongside archive rotation. Browser tests pair the widget, independently decrypt styled text, exercise manual refresh and verify that turning it off blocks reads. They also cover the offline header, a simulated keyboard overlay, list marker widths, offline additions and opening a conflict copy. Use a physical iPhone to check Home Screen rendering and iOS refresh timing.
+The Pages run includes [widget.mjs](widget.mjs), which runs the generated clipboard script with simulated Scriptable APIs, and [backup.mjs](backup.mjs), which checks viewer permissions, stale writes and revocation alongside archive rotation. Browser tests verify an active note and a picture directly against the Firestore emulator, pair the widget, independently decrypt styled and numbered text, exercise manual refresh and verify that turning it off blocks reads. They also cover the offline header, a simulated keyboard overlay, list marker widths, offline additions and opening a conflict copy. Use a physical iPhone to check Home Screen rendering and iOS refresh timing.
 
 ## Public hosting check
 

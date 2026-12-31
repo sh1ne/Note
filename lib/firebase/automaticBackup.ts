@@ -93,6 +93,7 @@ async function upload(uid: string, copy: { body: string; revision: string }, sig
 
 export function useAutomaticBackup(uid: string, fresh: boolean, notes: Note[] | undefined) {
   const [history, setHistory] = useState<History>(initial);
+  const [checking, setChecking] = useState(false);
   const schedule = useRef<() => void>(() => {});
   const ready = useRef(false);
   const retryNow = useRef<() => void>(() => {});
@@ -107,6 +108,7 @@ export function useAutomaticBackup(uid: string, fresh: boolean, notes: Note[] | 
     let dirty = true;
     let next = 0;
     let versions: Version[] = [];
+    setChecking(false);
     setHistory(initial);
     function plan() {
       if (signal.aborted || busy || !dirty || !ready.current || !navigator.onLine || document.hidden)
@@ -118,6 +120,7 @@ export function useAutomaticBackup(uid: string, fresh: boolean, notes: Note[] | 
       timer = 0;
       if (busy || signal.aborted || document.hidden || !ready.current || !navigator.onLine) return;
       busy = true;
+      setChecking(true);
       dirty = false;
       try {
         if ((await getSyncQueue(uid)).length) {
@@ -151,6 +154,7 @@ export function useAutomaticBackup(uid: string, fresh: boolean, notes: Note[] | 
         setHistory({ versions, message, failed: true });
       } finally {
         busy = false;
+        if (!signal.aborted) setChecking(false);
         plan();
       }
     }
@@ -166,8 +170,9 @@ export function useAutomaticBackup(uid: string, fresh: boolean, notes: Note[] | 
       void run();
     };
     restoreNow.current = async (version) => {
-      if (busy || !ready.current || !versions.some((v) => v.id === version.id && v.sha === version.sha))
-        throw new RestoreError('Wait for sync and try again.');
+      if (busy || !ready.current) throw new RestoreError('Wait for sync and try again.');
+      if (!versions.some((v) => v.id === version.id && v.sha === version.sha))
+        throw new RestoreError('This backup is no longer listed. Choose another date.');
       busy = true;
       clearTimeout(timer);
       timer = 0;
@@ -207,7 +212,7 @@ export function useAutomaticBackup(uid: string, fresh: boolean, notes: Note[] | 
     ready.current = fresh;
     if (fresh) schedule.current();
   }, [fresh, notes, uid]);
-  return { ...history, retry: () => retryNow.current(), restore: (v: Version) => restoreNow.current(v) };
+  return { ...history, checking, retry: () => retryNow.current(), restore: (v: Version) => restoreNow.current(v) };
 }
 
 async function verifiedDownload(uid: string, version: Version, signal: AbortSignal) {

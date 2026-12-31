@@ -182,7 +182,11 @@ def restore_test(a, b, copy):
     expect(warning).to_have_count(0)
     expect(again).to_have_count(0)
     versions=b.request.get(api,headers=owner).json()
-    selected=rows.nth(next(i for i,v in enumerate(versions) if v['id']==version['id']))
+    # A safety copy can move a row down between the failed attempt and
+    # retry. Keep the user's chosen date rather than its former position.
+    index=next(i for i,v in enumerate(versions) if v['id']==version['id'])
+    date=rows.nth(index).inner_text().split('›')[0].strip()
+    selected=rows.filter(has_text=date)
     selected.click()
     dialog=b.get_by_role('dialog',name='Restore this backup?')
     expect(dialog).to_contain_text('Trash')
@@ -306,6 +310,29 @@ def editing_controls(page):
     print('PASS Select All, four independent format states, rapid undo/redo, redo invalidation and selected text menu')
 
 
+def verify_photo(page):
+    proof=page.get_by_title('Verify note and photos on Firebase')
+    proof.click()
+    expect(proof).to_contain_text('Verified · 1 photo')
+    # Only the disposable emulator. Take away the server picture while
+    # the editor can still show it from this device's encrypted cache.
+    root='http://127.0.0.1:8080/v1/projects/demo-note/databases/(default)/documents/noterPictures'
+    headers={'Authorization':'Bearer owner'}
+    docs=page.request.get(root,headers=headers).json()['documents']
+    assert len(docs)==1
+    url=root+'/'+docs[0]['name'].split('/')[-1]
+    assert page.request.delete(url,headers=headers).ok
+    try:
+        proof.click()
+        expect(proof).to_contain_text('Unverified')
+        photos(page,1)
+    finally:
+        assert page.request.patch(url,headers=headers,data={'fields':docs[0]['fields']}).ok
+    proof.click()
+    expect(proof).to_contain_text('Verified · 1 photo')
+    print('PASS verification rejects a cached photo missing from Firebase and accepts the restored copy')
+
+
 def extended(a,b):
     import base64
     image = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=')
@@ -319,6 +346,7 @@ def extended(a,b):
     photos(a,1)
     synced(a)
     photos(b,1)
+    verify_photo(a)
     photo_viewer(b)
     assert b.locator('.tiptap img:not(.ProseMirror-separator)').first.evaluate('e=>e.style.width')=='150px'
     b.reload()
@@ -1167,25 +1195,34 @@ def widget_setup(p, browser):
     expect(p.get_by_text('Preview ready.',exact=False)).to_be_visible()
     tab(p, 'Scratch')
     with p.expect_response(lambda r: r.url==url and r.request.method=='PUT',timeout=25000) as update:
-        new_lines(p, ['Changed on device'])
+        new_lines(p, ['First task','Second task'])
+        p.get_by_title('Select All',exact=True).tap()
+        p.get_by_title('Numbered List',exact=True).tap()
+        expect(p.locator('.tiptap ol li')).to_have_count(2)
+        synced(p)
         panel()
         button('Update preview').tap()
     assert update.value.ok
-    assert read()['lines']==['Changed on device']
+    assert read()['lines']==['1. First task','2. Second task']
     button('Turn off').tap()
     expect(button('Enable preview')).to_be_enabled()
     assert p.request.get(url, headers=auth).status==401
     tab(p,'Scratch')
     synced(p)
-    print('PASS',browser,'encrypted formatting, 18 entries, automatic and manual refresh, revocation')
+    print('PASS',browser,'encrypted formatting, numbering, 18 entries, automatic and manual refresh, revocation')
 
 
 def offline_layout(p,browser):
     area=p.locator('.tiptap')
     bar=p.locator('.notebook-header')
     new_lines(p, ['Typing'])
+    proof=p.get_by_title('Verify note and photos on Firebase')
+    proof.tap()
+    expect(proof).to_contain_text('Note verified')
+    area.focus()
     p.context.set_offline(True)
     expect(p.get_by_role('status').first).to_have_text('Saved here · Offline')
+    expect(proof).to_have_count(0)
     original=area.bounding_box()['y']
     # Detect a transient layout change as well as a settled one.
     area.evaluate("""el => {
@@ -1253,6 +1290,41 @@ def offline_layout(p,browser):
     assert width()==before
     synced(p)
     print('PASS',browser,'exact list padding at 99, 100 and after removing the last number')
+    # Measure the text itself. The enclosing paragraph can be flush even
+    # when WebKit left an invisible space before the first character.
+    def check_left(text):
+        plain=area.locator(':scope > p')
+        expect(plain).to_have_count(1)
+        assert plain.text_content()==text,repr(plain.text_content())
+        x=plain.evaluate("""p=>{const r=document.createRange();r.selectNodeContents(p);
+              return r.getBoundingClientRect().left}""")
+        assert abs(x-area.bounding_box()['x'])<1 and x<=4, x
+    new_lines(p,['One'])
+    p.get_by_title('Numbered List',exact=True).tap()
+    p.keyboard.press('Enter')
+    p.keyboard.insert_text(' ')
+    p.keyboard.press('Backspace')
+    p.keyboard.type('Flat')
+    check_left('Flat')
+    synced(p)
+    new_lines(p,['One','Two','Three','Four','Five'])
+    p.get_by_title('Select All',exact=True).tap()
+    p.get_by_title('Numbered List',exact=True).tap()
+    expect(area.locator('ol li')).to_have_count(5)
+    area.locator('ol li p').nth(2).evaluate("""el=>{
+        const sel=window.getSelection();sel.collapse(el.firstChild,0);
+    }""")
+    p.keyboard.insert_text('\u00a0')
+    p.keyboard.press('ArrowLeft')
+    p.keyboard.press('Backspace')
+    check_left('Three')
+    expect(area.locator('ol li')).to_have_text(['One','Two','Four','Five'])
+    p.get_by_title('Undo',exact=True).tap()
+    expect(area.locator('ol li')).to_have_count(5)
+    p.get_by_title('Redo',exact=True).tap()
+    check_left('Three')
+    synced(p)
+    print('PASS',browser,'first glyph on left after a blank new item and middle item with leading space')
 
 
 def simultaneous_additions(phone, desktop):

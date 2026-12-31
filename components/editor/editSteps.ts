@@ -42,19 +42,22 @@ function numberedStart(view: EditorView) {
   if (view.composing || !(selection instanceof TextSelection) || !selection.empty ||
       $from.depth < 3 || $from.node(-1).type.name !== 'listItem' ||
       $from.node(-2).type.name !== 'orderedList') return;
-  const filler = $from.parent.textContent;
-  if ($from.parentOffset && (filler.length !== $from.parent.content.size ||
-      !/^[\u00a0\u200b\ufeff]+$/.test(filler))) return;
-  return $from;
+  // Count document positions, including images and hard breaks as non-space
+  // characters. iOS can leave the caret on either side of its padding.
+  const text = $from.parent.textBetween(0, $from.parent.content.size, '', '\ufffc');
+  const padding = text.match(/^[ \t\u00a0\u200b\u202f\ufeff]*/u)![0].length;
+  if ($from.parentOffset > padding) return;
+  return { pos: $from, padding };
 }
 
 export function removeNumber(view: EditorView) {
-  const pos = numberedStart(view);
-  if (!pos) return false;
+  const start = numberedStart(view);
+  if (!start) return false;
+  const { pos, padding } = start;
   let state = view.state;
   const tr = state.tr;
-  if (pos.parentOffset) {
-    tr.delete(pos.start(), pos.end());
+  if (padding) {
+    tr.delete(pos.start(), pos.start() + padding);
     state = state.apply(tr);
   }
   // Older notes may have another paragraph under the previous number.

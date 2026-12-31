@@ -39,21 +39,22 @@ class Stack {
     return {applyFittingContentMode() {}, centerAlignImage() {}};
   }
   addRefreshButton(name) { this.refresh = name; }
-  setPadding() {}
+  setAction(label, options) { this.action = [label,options.id]; }
+  setPadding(...insets) { (this.insets ||= []).push(insets); }
   addSpacer() {}
   addStack() { return this; }
   centerAlignContent() {}
   addText(text) { this.rows.push(text); return {}; }
   async presentMedium() { screen = this; }
 }
-async function run(family) {
+async function run(family, widgetParameter = null) {
   screen = undefined;
   await runInNewContext('(async()=>{' + script + '})()', {
-    config: {runsInApp: !family, runsInWidget: !!family, widgetFamily: family},
+    args: {widgetParameter}, config: {runsInApp: !family, runsInWidget: !!family, widgetFamily: family},
     Keychain: {contains: k => keys.has(k), get: k => keys.get(k), set: (k,v) => keys.set(k,v)},
     Script: {setWidget: w => { screen = w; }, complete() {}},
-    ListWidget: Stack, Color: class {}, Font: { systemFont() {}, boldSystemFont() {},
-      boldMonospacedSystemFont: n => 'bold '+n, regularMonospacedSystemFont: n => 'regular '+n },
+    ListWidget: Stack, Color: class {}, Font: {
+      boldSystemFont: n => 'bold '+n, systemFont: n => 'regular '+n },
     DrawContext:Canvas, Point:Size, Size, Rect:class { constructor(x,y,w,h) { Object.assign(this,{x,y,w,h}); } },
     Alert: class {
       addSecureTextField() {} addAction() {} addCancelAction() {}
@@ -65,7 +66,7 @@ async function run(family) {
       fromBytes: b => ({toRawString: () => Buffer.from(b).toString('utf8')}),
     },
     Request: class {
-      constructor(url) { assert.equal(url,'https://noter.ryankrajniak.com/api/widget'); }
+      constructor(url) { assert.match(url,/^https:\/\/noter\.ryankrajniak\.com\/api\/widget\?check=\d+$/); }
       async loadJSON() {
         assert.equal(this.headers['X-Noter-Widget'], token);
         assert.equal(this.onRedirect(), null);
@@ -77,30 +78,40 @@ async function run(family) {
   });
   return screen;
 }
-assert.equal((await run('medium')).rows[1], 'Run Scratch in Scriptable to pair');
+assert.equal((await run('medium')).rows.at(-1), 'Run Scratch in Scriptable to pair');
 assert.equal((await run()).canvas.texts[0].text,'Meal prep:');
 assert.equal(keys.size,1);
 const medium = await run('medium');
-assert.equal(medium.refresh,'↻');
+assert.deepEqual(medium.action,['Refresh Scratch','refresh']);
+assert.equal(medium.spacing,0);
+assert.deepEqual(medium.insets[0],[1,5,5,5]);
+assert.match(medium.rows[1],/^Preview .*Checked .+:..:.. [AP]M$/);
+assert.equal(medium.rows[2],'↻');
 const {texts, rects} = medium.canvas;
 assert.equal(texts[0].font,'bold 12');
 assert.equal(texts[1].font,'regular 12');
 assert.equal(texts[1].text,' today');
 assert.equal(texts.at(-1).text,'Row 13');
 assert(texts.at(-1).pos.x>150 && texts.every(t=>t.pos.y+14<=132));
-assert(rects.some(rect=>rect.h<1 && rect.w>71 && rect.w<74));
+assert(rects.some(rect=>rect.h<1 && rect.w>55 && rect.w<71));
 assert.equal((await run()).canvas.texts[0].text,'Meal prep:');
-assert.equal(medium.url,'https://noter.ryankrajniak.com/my-notebook/scratch');
+assert.equal(medium.url,'webapp://noter.ryankrajniak.com/base/now');
 assert.equal((await run('accessoryRectangular')).rows[1],'Choose Medium');
 assert.equal(hits,3);
+assert.equal((await run('medium','https://noter.ryankrajniak.com/')).url,'webapp://noter.ryankrajniak.com/');
+assert.equal((await run('medium','https://example.com/')).url,medium.url);
+assert.equal((await run('medium','//example.com')).url,medium.url);
+assert.equal((await run('medium','/a/b?code=private')).url,medium.url);
 const sentence = 'A longer entry should wrap onto several lines without splitting a word or losing the end of the text.';
 box = seal({...data,lines:[sentence,'One more'],styles:[]});
 const wide = (await run('medium')).canvas.texts;
 assert.equal(wide.map(t=>t.text).join(' '), sentence+' One more');
-assert(wide.length>=4 && wide.every(t=>t.pos.x===2 && t.text.length<=45));
+assert(wide.length>=3 && wide.every(t=>t.pos.x===1 && t.text.length<=60));
 // The installed script can read a first-generation preview before Noter upgrades it.
 box = seal({slug:'my-notebook', at:Date.now(),lines:['Original']});
 assert.equal((await run('medium')).canvas.texts[0].text,'Original');
 box = box.slice(0,17) + (box[17] === 'A' ? 'B' : 'A') + box.slice(18);
-assert.deepEqual((await run('medium')).rows, ['Scratch','Preview unavailable']);
+assert.deepEqual((await run('medium')).rows, ['Scratch','↻','Preview unavailable']);
+delete Stack.prototype.setAction;
+assert.equal((await run('medium')).refresh,'↻');
 console.log('PASS Scriptable bundle with simulated pairing, bold, underline, 18 lines, refresh, link, Lock Screen exclusion and damaged data');

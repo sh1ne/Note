@@ -15,12 +15,17 @@ export function widgetPreview(html: string, slug: string) {
     chars.length = 0;
     marks = '';
   }
-  function visit(node: Node, style = 0) {
+  function visit(node: Node, style = 0, marker?: { value: string }) {
     if (lines.length >= 18) return;
     if (node.nodeType === Node.TEXT_NODE) {
       for (const c of node.nodeValue ?? '') {
         if (c === '\n') { flush(); if (lines.length >= 18) break; }
         else if (chars.length < 405 && (c.trim() || chars.length)) {
+          if (marker?.value) {
+            chars.push(...marker.value);
+            marks += '0'.repeat(marker.value.length);
+            marker.value = '';
+          }
           chars.push(c.trim() ? c : ' ');
           marks += style;
         }
@@ -34,8 +39,15 @@ export function widgetPreview(html: string, slug: string) {
     if (block) flush();
     if (/^(STRONG|B|H[1-6])$/.test(tag)) style |= 1;
     if (tag === 'U') style |= 2;
+    // Browser list markers aren't text nodes. Follow each list's own
+    // counter and prefix only the first visible text of each item.
+    let next = tag === 'OL' ? (node as HTMLOListElement).start : 1;
     for (const child of node.childNodes) {
-      visit(child, style);
+      if (child.nodeName === 'LI' && tag === 'OL') {
+        const item = child as HTMLLIElement;
+        if (item.hasAttribute('value')) next = item.value;
+        visit(child, style, { value: next++ + '. ' });
+      } else visit(child, style, marker);
       if (lines.length >= 18) break;
     }
     if (block) flush();

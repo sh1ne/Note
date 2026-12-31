@@ -8,11 +8,12 @@ import { ownerRequest, sha } from './ownerRequest';
 type Pair = { code: string; note: string };
 type Active = Pair & { revision: number };
 const label = 'scratch-widget:v1';
+const formatVersion = 3;
 const random = () => as64(crypto.getRandomValues(new Uint8Array(32)));
 
 async function request(uid: string, method: string, signal: AbortSignal, data?: object) {
   const res = await ownerRequest(uid, '/api/widget', signal, {
-    method, body: data && JSON.stringify(data),
+    method, body: data && JSON.stringify(data), keepalive: method === 'PUT',
   });
   if (!res.ok || signal.aborted || !unlocked(uid)) throw Error('Widget unavailable');
   return await res.json() as { wrapped?: string; revision: number; format?: number };
@@ -27,7 +28,7 @@ async function publish(uid: string, pair: Pair, note: Note, slug: string, signal
   const nonce = crypto.getRandomValues(new Uint8Array(12));
   const cipher = gcm(bytes64(secret), nonce).encrypt(widgetPreview(note.content, slug));
   const body = {
-    id: await sha(token), format: 2, revision: note.revision ?? 0,
+    id: await sha(token), format: formatVersion, revision: note.revision ?? 0,
     box: as64(nonce) + '.' + as64(cipher),
     wrapped: create ? seal(label, pair) : undefined,
   };
@@ -66,7 +67,7 @@ export function useScratchWidget(uid: string, slug: string, synced: boolean, ser
     let timer: number;
     request(uid, 'GET', signal).then(({ wrapped, revision, format }) => {
       if (signal.aborted || action.current) return;
-      setActive(wrapped ? { ...unseal<Pair>(label, wrapped), revision: format === 2 ? revision : -1 } : null);
+      setActive(wrapped ? { ...unseal<Pair>(label, wrapped), revision: format === formatVersion ? revision : -1 } : null);
       setFailed(false);
     }).catch(() => {
       if (signal.aborted) return;
@@ -82,7 +83,10 @@ export function useScratchWidget(uid: string, slug: string, synced: boolean, ser
     if (!synced || !active || !note || busy || !navigator.onLine || (note.revision ?? 0) <= active.revision) return;
     const controller = new AbortController();
     const { signal } = controller;
-    const timer = window.setTimeout(async () => {
+    let started = false;
+    const send = async () => {
+      if (started || signal.aborted || action.current) return;
+      started = true;
       try {
         const { revision } = await publish(uid, active, note, slug, signal);
         if (signal.aborted) return;
@@ -96,8 +100,20 @@ export function useScratchWidget(uid: string, slug: string, synced: boolean, ser
           retry(n => n + 1);
         }
       }
-    }, Math.max(1800, lastWrite.current + 90000 - Date.now()));
-    return () => { clearTimeout(timer); controller.abort(); };
+    };
+    // Only publish changed, confirmed versions. Leaving Noter for the
+    // Home Screen gets priority over the normal typing debounce.
+    const flush = () => {
+      if (document.hidden && Date.now() - lastWrite.current > 1100) void send();
+    };
+    const timer = window.setTimeout(send, Math.max(1200, lastWrite.current + 15000 - Date.now()));
+    document.addEventListener('visibilitychange', flush);
+    flush();
+    return () => {
+      document.removeEventListener('visibilitychange', flush);
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [active, note, slug, uid, busy, synced]);
 
   // Bypass the normal write cooldown only on an explicit refresh. A matching

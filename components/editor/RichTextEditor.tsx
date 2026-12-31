@@ -156,7 +156,7 @@ export default function RichTextEditor({
       <EditorToolbar editor={editor} />
       <PhotoViewer editor={editor} />
       <div className="editor-scroll">
-        <div className="writing-surface pt-3 pb-4 pl-2">
+        <div className="writing-surface pt-3 pb-4 pl-[3px]">
           <EditorContent editor={editor} />
           <LineControls editor={editor} />
         </div>

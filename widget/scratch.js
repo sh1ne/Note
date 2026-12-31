@@ -9,7 +9,7 @@ const decode = text => Uint8Array.from(Data.fromBase64String(text).getBytes());
 async function preview(code) {
   if (!/^[A-Za-z0-9+/]{43}=\.[A-Za-z0-9+/]{43}=$/.test(code)) throw Error();
   const [token, key] = code.split('.');
-  const request = new Request(origin + '/api/widget');
+  const request = new Request(origin + '/api/widget?check=' + Date.now());
   request.headers = { 'X-Noter-Widget': token, 'Cache-Control': 'no-store' };
   request.timeoutInterval = 8;
   request.onRedirect = () => null;
@@ -20,29 +20,62 @@ async function preview(code) {
   return JSON.parse(Data.fromBytes(Array.from(bytes)).toRawString('UTF-8'));
 }
 
+// Use the installed icon's launch URL. An ordinary https link opens Safari.
+// A phone with a different start path can supply its copied Noter icon link
+// as the widget parameter. Never forward a query, credential or another host.
+function appLink() {
+  const path = (args.widgetParameter || '').trim().replace(/^https:\/\/noter\.ryankrajniak\.com/i, '');
+  return 'webapp://noter.ryankrajniak.com' +
+    (/^\/(?:[a-z0-9_-]+(?:\/[a-z0-9_-]+)?\/?)?$/i.test(path) ? path : '/base/now');
+}
+
+function clock(date, seconds = false) {
+  const pad = n => String(n).padStart(2, '0');
+  return (date.getHours() % 12 || 12) + ':' + pad(date.getMinutes()) +
+    (seconds ? ':' + pad(date.getSeconds()) : '') + (date.getHours() < 12 ? ' AM' : ' PM');
+}
+
 function draw(view, message) {
   const widget = new ListWidget();
   widget.backgroundColor = new Color('#17191c');
-  widget.setPadding(4, 12, 7, 12);
-  widget.url = origin + (view ? '/' + encodeURIComponent(view.slug) + '/scratch' : '/');
-  widget.refreshAfterDate = new Date(Date.now() + (view ? 15 : 5) * 60000);
+  widget.setPadding(1, 5, 5, 5);
+  widget.spacing = 0;
+  widget.url = appLink();
+  widget.refreshAfterDate = new Date(Date.now() + (view ? 10 : 5) * 60000);
   const header = widget.addStack();
   header.centerAlignContent();
+  header.spacing = 0;
+  header.addSpacer(9);
   const title = header.addText('Scratch');
-  title.font = Font.boldSystemFont(13);
+  title.font = Font.boldSystemFont(12);
   title.textColor = new Color('#8de9cb');
+  header.addSpacer();
+  const refresh = header.addStack();
+  refresh.centerAlignContent();
+  refresh.spacing = 0;
+  refresh.setPadding(3, 5, 2, 9);
   if (view) {
-    header.addSpacer();
-    const date = new Date(view.at);
-    const time = (date.getHours() % 12 || 12) + ':' + String(date.getMinutes()).padStart(2, '0') +
-      (date.getHours() < 12 ? ' AM' : ' PM');
-    const label = header.addText((date.getMonth()+1) + '/' + date.getDate() + '  ' + time);
+    const now = new Date();
+    const at = new Date(view.at);
+    const when = now.toDateString() === at.toDateString() ? clock(at)
+      : (at.getMonth()+1) + '/' + at.getDate() + ' ' + clock(at);
+    const label = refresh.addText('Preview ' + when + '  ·  Checked ' + clock(now, true));
     label.font = Font.systemFont(10);
-    label.textColor = new Color('#a5acb6');
+    label.textColor = new Color('#b6bec9');
+    label.lineLimit = 1;
+    label.minimumScaleFactor = 0.75;
   }
-  if ((!config.runsInWidget || config.widgetFamily === 'medium') && typeof header.addRefreshButton === 'function') {
-    header.addSpacer(7);
-    header.addRefreshButton('↻');
+  if (!config.runsInWidget || config.widgetFamily === 'medium') {
+    refresh.addSpacer(5);
+    // Make the whole timestamp a reload target without the large system pill.
+    if (typeof refresh.setAction === 'function') {
+      const icon = refresh.addText('↻');
+      icon.font = Font.boldSystemFont(14);
+      icon.textColor = new Color('#8de9cb');
+      refresh.setAction('Refresh Scratch', {id: 'refresh'});
+    } else if (typeof refresh.addRefreshButton === 'function') {
+      refresh.addRefreshButton('↻');
+    }
   }
   if (view?.lines?.length) {
     const body = widget.addImage(drawLines(view));
@@ -50,7 +83,7 @@ function draw(view, message) {
     body.applyFittingContentMode();
     body.centerAlignImage();
   } else {
-    widget.addSpacer(4);
+    widget.addSpacer(3);
     const text = widget.addText(message || 'Nothing in Scratch');
     text.font = Font.systemFont(12);
     text.textColor = new Color('#b5bcc6');

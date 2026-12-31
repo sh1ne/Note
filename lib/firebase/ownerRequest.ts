@@ -10,14 +10,14 @@ export async function sha(value: string) {
 // itself uses an unrelated, read-only credential.
 export async function ownerRequest(
   uid: string, path: `/api/backup${string}` | '/api/widget', signal: AbortSignal,
-  { method = 'GET', body, revision }: { method?: string; body?: string; revision?: string } = {},
+  { method = 'GET', body, revision, keepalive }: { method?: string; body?: string; revision?: string; keepalive?: boolean } = {},
 ) {
   const user = auth.currentUser;
   if (user?.uid !== uid || !unlocked(uid)) throw Error('Locked');
   const token = await user.getIdToken();
   if (!unlocked(uid) || auth.currentUser !== user || signal.aborted) throw Error('Locked');
   return fetch(path, {
-    method, body, cache: 'no-store', credentials: 'omit', redirect: 'error', mode: 'same-origin',
+    method, body, keepalive, cache: 'no-store', credentials: 'omit', redirect: 'error', mode: 'same-origin',
     // Avoid a null Origin on WebKit without sending the note URL.
     referrerPolicy: 'strict-origin',
     headers: {

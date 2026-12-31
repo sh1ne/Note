@@ -45,10 +45,11 @@ The live site is [Noter](https://noter.ryankrajniak.com/) with [Now](https://not
 - [ ] Verify encrypted records contain no readable notebook name, title, note body or image link.
 - [ ] Verify the Home Screen icon from Safari opens Now in the default notebook, including after changing the default.
 - [ ] Open Now from Safari and the installed app. Time the launch and unlock separately. After idle lock, confirm that AutoFill offers the passphrase and that the email login is still separate.
-- [ ] With test data, pair **More → iPhone widget** in Scriptable. Verify bold, underline, wrapping and more than four rows on Medium. Try 18 short entries and confirm the two columns read top to bottom. Tap the text to open Scratch.
-- [ ] Replace the script on a paired phone. After a desktop edit, tap **Update preview** and **↻**. Verify the edit appears without pairing again. Verify **Turn off** revokes access.
+- [ ] With test data, pair **More → iPhone widget** in Scriptable. Verify bold, underline, wrapping and more than four rows on Medium. Try 18 short entries and confirm the two columns read top to bottom. Check numbered lists, system font and tight margins. Tap the body and confirm which screen opens in the installed app. Test the copied Home Screen address as the widget parameter if necessary.
+- [ ] Replace the script on a paired phone. After a desktop edit, tap **Update preview** and **↻**. Verify **Checked** advances on a successful read and the edit appears without pairing again. Verify **Turn off** revokes access.
 - [ ] Type three words quickly. Tap Undo three times and check that one word disappears per tap. Redo all three. Paste a phrase, then Undo once.
-- [ ] Start a second numbered item. Press Backspace at the start with and without text. The first item keeps its number and the second returns to the left margin.
+- [ ] Start a second numbered item. Press Backspace at the start with and without text. The first item keeps its number and the second returns to the left margin. Check the actual caret and first letter on a new blank item and the third item of five.
+- [ ] Tap **Synced: Firebase** on a text-only note and verify the result. Add a test picture, repeat and check the count. Confirm an offline edit immediately removes the old result. Use a separate private browser session to confirm the exact text and image without a device cache.
 - [ ] On iPhone, swipe left from the text until Done turns mint and release. Confirm Undo restores the line. Check a short swipe, sliding back and vertical scrolling leave it in place.
 - [ ] With a test note, turn off Wi-Fi and cellular, edit and switch sections. Reconnect, wait for Synced and verify the exact text from a second device. Repeat in the opposite direction.
 - [ ] Hold a photo, zoom, pan and close it. Scroll over the photo and check that it stays closed.

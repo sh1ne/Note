@@ -29,9 +29,12 @@ export default function BackupPicker({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   if (!history) return null;
+  // An automatic safety check can start while the dialog is already open.
+  // Leave Cancel available and never queue a restore for a later time.
+  const waiting = !fresh || history.checking;
 
   async function restore() {
-    if (!chosen || busy || !history) return;
+    if (!chosen || busy || waiting || !history) return;
     setBusy(true);
     setError('');
     try {
@@ -56,7 +59,7 @@ export default function BackupPicker({
           <p role="alert" className="text-amber-500">
             {history.message}
           </p>
-          <button className="min-h-11 underline" disabled={!fresh} onClick={history.retry}>
+          <button className="min-h-11 underline" disabled={waiting} onClick={history.retry}>
             Back up now
           </button>
           {fallback}
@@ -76,7 +79,7 @@ export default function BackupPicker({
                 type="button"
                 key={v.id}
                 className="backup-date flex w-full justify-between items-center min-h-12 text-left"
-                disabled={busy || !fresh}
+                disabled={busy || waiting}
                 onClick={() => {
                   setError('');
                   choose(v);
@@ -117,10 +120,10 @@ export default function BackupPicker({
           </button>
           <button
             className="min-h-11 px-4 rounded-lg bg-emerald-700 text-white"
-            disabled={busy}
+            disabled={busy || waiting}
             onClick={restore}
           >
-            {busy ? 'Restoring…' : 'Restore'}
+            {busy ? 'Restoring…' : waiting ? 'Checking…' : 'Restore'}
           </button>
         </div>
       </dialog>

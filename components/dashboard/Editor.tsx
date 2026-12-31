@@ -4,6 +4,7 @@ import { useEffect, useState, useRef } from 'react';
 import { navigate as router } from '@/lib/navigation';
 import { useAuth } from '@/contexts/AuthContext';
 import SyncStatus from '@/components/common/SyncStatus';
+import VerifySync from '@/components/editor/VerifySync';
 import { Note } from '@/lib/types';
 import { useBook } from './Book';
 import HistoryActions from '@/components/editor/HistoryActions';
@@ -276,7 +277,9 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
             </button>
           </div>
           <div className="min-w-0 flex-1 flex items-center justify-center">
-            <SyncStatus status={feedback} />
+            {feedback === 'Synced: Firebase'
+              ? <VerifySync key={note.changeId ?? note.revision} note={note} />
+              : <SyncStatus status={feedback} />}
           </div>
           <div className="flex items-center">
             {/* Image Upload Button */}
