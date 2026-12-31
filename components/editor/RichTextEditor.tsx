@@ -7,7 +7,8 @@ import { closeHistory } from '@tiptap/pm/history';
 import PhotoViewer from './PhotoViewer';
 import LineControls from './LineControls';
 import { TaskFields } from './taskFields';
-import { EditSteps, removeNumber, numberBeforeInput } from './editSteps';
+import { EditSteps, mobileReturn } from './editSteps';
+import { listKeyDown, listBeforeInput } from './numberedBackspace';
 import { useEffect } from 'react';
 import StarterKit from '@tiptap/starter-kit';
 import TextAlign from '@tiptap/extension-text-align';
@@ -95,11 +96,10 @@ export default function RichTextEditor({
     onUpdate: ({ editor }) => onChange(editor.getHTML(), editor.getText()),
     editorProps: {
       handleScrollToSelection: revealCaret,
-      handleKeyDown: (view, event) => event.key === 'Backspace' && !event.isComposing &&
-        !event.metaKey && !event.altKey && !event.ctrlKey && removeNumber(view),
+      handleKeyDown: listKeyDown,
       handleDOMEvents: {
-        // iOS software keyboards can send beforeinput without a keydown.
-        beforeinput: numberBeforeInput,
+        keydown: mobileReturn,
+        beforeinput: listBeforeInput,
       },
       // Only a single empty paragraph needs a hint. Avoid scanning every row.
       decorations({ doc }) {

@@ -132,6 +132,13 @@ export default function Book({ uid, slug, children }: {
       knownIds?.add(saved.id);
       void local().catch(failed);
     }
+    // Another tab may upload this tab's draft. If the snapshot arrived
+    // before the shared queue cleared, it still has the draft overlay.
+    // Re-read the committed revision. Only the snapshot can confirm it.
+    function savedElsewhere(event: StorageEvent) {
+      if (event.key === 'lastSyncTime:' + uid && event.newValue && auth.currentUser?.uid === uid)
+        void local().catch(failed);
+    }
     function edited(event: Event) {
       const note = (event as CustomEvent<Note>).detail;
       if (!note || note.notebookId !== notebookId || note.userId !== uid) return;
@@ -143,6 +150,7 @@ export default function Book({ uid, slug, children }: {
     window.addEventListener('online', connect);
     window.addEventListener('offline', disconnect);
     window.addEventListener('note-synced', saved);
+    window.addEventListener('storage', savedElsewhere);
     window.addEventListener('note-queued', edited);
     return () => {
       alive = false;
@@ -150,6 +158,7 @@ export default function Book({ uid, slug, children }: {
       window.removeEventListener('online', connect);
       window.removeEventListener('offline', disconnect);
       window.removeEventListener('note-synced', saved);
+      window.removeEventListener('storage', savedElsewhere);
       window.removeEventListener('note-queued', edited);
     };
   }, [uid, slug, attempt]);

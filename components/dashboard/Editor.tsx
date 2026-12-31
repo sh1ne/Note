@@ -7,6 +7,7 @@ import SyncStatus from '@/components/common/SyncStatus';
 import VerifySync from '@/components/editor/VerifySync';
 import { Note } from '@/lib/types';
 import { useBook } from './Book';
+import { selectNote } from '@/components/editor/viewport';
 import HistoryActions from '@/components/editor/HistoryActions';
 import type { Selection } from '@tiptap/pm/state';
 import type { Editor as TextEditor } from '@tiptap/react';
@@ -553,8 +554,7 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
                 onMouseDown={e => e.preventDefault()}
                 onClick={() => {
                   if (!editor || editor.isDestroyed) return;
-                  editor.commands.selectAll();
-                  editor.view.focus();
+                  selectNote(editor);
                 }}>
                 Select All
               </button>

@@ -55,7 +55,8 @@ def sign_in(page, signup=False):
 
 def replace(page, text):
     editor = page.locator('.tiptap')
-    editor.click()
+    # A center click can now open the photo viewer. Focus the editor itself.
+    editor.focus()
     page.keyboard.press('Control+a')
     page.keyboard.type(text)
 
@@ -236,6 +237,7 @@ def photo_viewer(page):
     expect(preview).to_be_visible()
     picture.dispatch_event('pointerup',start)
     expect(preview.locator('img')).to_have_attribute('src',original)
+    preview.get_by_role('button',name='Fit',exact=True).click()
     before=preview.locator('img').bounding_box()
     preview.get_by_role('button',name='Zoom in',exact=True).click()
     expect(preview.get_by_role('button',name='Fit',exact=True)).to_be_visible()
@@ -254,6 +256,37 @@ def photo_viewer(page):
     page.keyboard.press('Escape')
     expect(preview).to_have_count(0)
     print('PASS photo hold, drag cancellation, zoom, fit and close without editing')
+    # A single tap or click opens the existing photo, never a resized copy.
+    picture.tap()
+    expect(preview).to_be_visible()
+    page.keyboard.press('Space')
+    expect(preview).to_be_visible()
+    stage=preview.locator('img')
+    expect(stage).to_have_attribute('src',original)
+    preview.get_by_role('button',name='Fit',exact=True).tap()
+    fit=stage.bounding_box()['width']
+    panel=stage.locator('..')
+    def touch(event,pid,x):
+        panel.dispatch_event(event,{'pointerId':pid,'pointerType':'touch','clientX':x,'clientY':200,'button':0})
+    touch('pointerdown',10,100)
+    touch('pointerdown',11,175)
+    touch('pointermove',11,250)
+    touch('pointerup',10,100)
+    touch('pointerup',11,250)
+    assert stage.bounding_box()['width']>fit*1.9
+    preview.get_by_role('button',name='Zoom out').tap()
+    assert abs(stage.bounding_box()['width']-fit)<1
+    preview.get_by_role('button',name='Select',exact=True).tap()
+    expect(preview).to_have_count(0)
+    expect(page.locator('img.ProseMirror-selectednode')).to_have_count(1)
+    page.keyboard.press('ArrowRight')
+    picture.click()
+    expect(preview).to_be_visible()
+    preview.get_by_role('button',name='Close photo').click()
+    expect(preview).to_have_count(0)
+    assert not stored(page,'syncQueue')
+    print('PASS photo single tap, pinch, zoom out, selection and mouse click without changes')
+
 
 
 def editing_controls(page):
@@ -813,7 +846,7 @@ def webkit_smoke(pw):
             p.keyboard.type('WebKit to desktop')
             expect(other.locator('.tiptap')).to_contain_text('WebKit to desktop')
             synced(p)
-            other.locator('.tiptap').click()
+            other.locator('.tiptap').focus()
             other.keyboard.press('Control+End')
             other.keyboard.type('Desktop to WebKit')
             expect(p.locator('.tiptap')).to_contain_text('Desktop to WebKit')
@@ -1139,10 +1172,22 @@ def sync_proof(p):
     assert not stored(p,'syncQueue')
     p.evaluate("""() => window.dispatchEvent(new CustomEvent('note-synced',{detail:window.testReceipt}))""")
     synced(p)
+    print('PASS mismatched content with empty queue and identical revision blocks green status')
+    # A second tab finished uploading after this tab received its snapshot.
+    # The visible draft still carries the old revision. No further snapshot
+    # will arrive. Reload from shared storage on the correct account's receipt.
+    p.evaluate("""() => window.dispatchEvent(new CustomEvent('note-queued', {
+      detail:{...window.testReceipt.saved,revision:window.testReceipt.saved.revision-1}
+    }))""")
+    expect(status).to_have_text('Checking')
+    p.evaluate("""() => window.dispatchEvent(new StorageEvent('storage', {
+      key:'lastSyncTime:'+window.testReceipt.saved.userId,newValue:String(Date.now())
+    }))""")
+    synced(p)
     tab(p,'Scratch')
     expect(area).to_have_text(marker)
     synced(p)
-    print('PASS mismatched content with empty queue and identical revision blocks green status')
+    print('PASS another tab finishing the upload clears the stale draft after server comparison')
 
 
 def widget_setup(p, browser):
@@ -1325,6 +1370,102 @@ def offline_layout(p,browser):
     check_left('Three')
     synced(p)
     print('PASS',browser,'first glyph on left after a blank new item and middle item with leading space')
+
+
+def list_boundaries(p, browser):
+    area=p.locator('.tiptap')
+    select=p.get_by_title('Select All',exact=True)
+    number=p.get_by_title('Numbered List',exact=True)
+    plain=area.locator(':scope > p')
+    items=area.locator('ol li')
+    def start():
+        new_lines(p,['First'])
+        number.tap()
+        p.keyboard.press('Enter')
+        expect(items).to_have_count(2)
+    def flat():
+        expect(items).to_have_count(1)
+        expect(plain).to_have_text('')
+        assert plain.text_content()==''
+        assert area.evaluate("""el=>{
+            const sel=getSelection();
+            const line=el.querySelector(':scope > p');
+            return sel.isCollapsed && line.contains(sel.anchorNode) && sel.anchorOffset===0 &&
+                Math.abs(line.getBoundingClientRect().left-el.getBoundingClientRect().left)<1
+        }""")
+    start()
+    p.keyboard.press('Backspace')
+    flat()
+    p.keyboard.press('Backspace')
+    expect(items).to_have_text(['First'])
+    expect(plain).to_have_count(0)
+    p.get_by_title('Undo',exact=True).tap()
+    flat()
+    p.get_by_title('Redo',exact=True).tap()
+    expect(items).to_have_text(['First'])
+    synced(p)
+    print('PASS',browser,'second Backspace after leaving list never brings the number back')
+    start()
+    area.evaluate("""el=>{
+      const row=el.querySelector('li:last-child p');
+      el.dispatchEvent(new InputEvent('beforeinput',{bubbles:true,cancelable:false,inputType:'deleteContentBackward'}));
+      row.textContent='\\u00a0';
+      getSelection().collapse(row.firstChild,1);
+      el.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'deleteContentBackward'}));
+    }""")
+    flat()
+    p.keyboard.insert_text('Flat')
+    expect(plain).to_have_text('Flat')
+    assert plain.text_content()=='Flat'
+    synced(p)
+    start()
+    area.evaluate("""el=>{
+      el.dispatchEvent(new InputEvent('beforeinput',{bubbles:true,cancelable:true,inputType:'deleteContentBackward'}));
+      const row=el.querySelector(':scope > p');
+      row.textContent='\\u00a0';
+      getSelection().collapse(row.firstChild,1);
+    }""")
+    p.wait_for_function("()=>document.querySelector('.tiptap > p')?.textContent===''")
+    flat()
+    p.keyboard.insert_text('Valid')
+    synced(p)
+    print('PASS',browser,'non-cancelable native filler and post-delete NBSP both leave a clean caret')
+    new_lines(p,['First','Second','Third','Fourth','Fifth'])
+    select.tap()
+    number.tap()
+    expect(items).to_have_count(5)
+    p.keyboard.press('ArrowRight')
+    # Tap the marker rather than the text. In WebKit it may hit the OL.
+    rect=items.nth(2).locator('p').bounding_box()
+    p.touchscreen.tap(rect['x']-9,rect['y']+10)
+    expect(plain).to_have_text('Third')
+    expect(items).to_have_text(['First','Second','Fourth','Fifth'])
+    assert plain.evaluate("""el=>getSelection().anchorOffset===0 && el.contains(getSelection().anchorNode)""")
+    p.keyboard.insert_text('New ')
+    expect(plain).to_have_text('New Third')
+    synced(p)
+    print('PASS',browser,'direct number tap in five items preserves text and moves caret to column one')
+    new_lines(p,['First visible','Second visible']+['']*30)
+    scroller=p.locator('.editor-scroll')
+    scroller.evaluate('el=>el.scrollTop=el.scrollHeight')
+    p.wait_for_function("""()=>document.querySelector('.tiptap p').getBoundingClientRect().bottom <
+        document.querySelector('.editor-scroll').getBoundingClientRect().top""")
+    select.tap()
+    p.wait_for_function("""()=>{
+      const line=document.querySelector('.tiptap p').getBoundingClientRect();
+      const box=document.querySelector('.editor-scroll').getBoundingClientRect();
+      const str=String(getSelection());
+      return str.includes('First visible') && str.includes('Second visible') &&
+          line.top>=box.top && line.bottom<box.bottom;
+    }""")
+    p.keyboard.press('Backspace')
+    expect(plain).to_have_count(1)
+    expect(area).to_have_text('')
+    p.get_by_title('Undo',exact=True).tap()
+    expect(plain).to_have_count(32)
+    expect(plain.nth(1)).to_have_text('Second visible')
+    synced(p)
+    print('PASS',browser,'Select All brings offscreen text into view and Undo restores both lines and blanks')
 
 
 def simultaneous_additions(phone, desktop):
@@ -1774,6 +1915,7 @@ def send_and_merge(pw, setup=False):
         sync_proof(p)
         widget_setup(p,'chromium')
         offline_layout(p,'chromium')
+        list_boundaries(p,'chromium')
         edit_steps(p,'chromium')
         plan_lines(p,'chromium')
         copy_gestures(p)
@@ -1832,10 +1974,14 @@ def send_and_merge(pw, setup=False):
         if os.environ.get('NOTER_TEST_WEBKIT'):
             wk=pw.webkit.launch()
             try:
-                mobile=page_for(wk.new_context(viewport={'width':390,'height':844},is_mobile=True,has_touch=True))
+                # Mobile sizing alone still identifies as desktop Safari. Use the actual
+                # iOS editor path for rapid Return, Backspace and native input tests.
+                mobile=page_for(wk.new_context(viewport={'width':402,'height':874},is_mobile=True,has_touch=True,
+                    user_agent='Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1'))
                 sign_in(mobile)
                 widget_setup(mobile,'webkit')
                 offline_layout(mobile,'webkit')
+                list_boundaries(mobile,'webkit')
                 edit_steps(mobile,'webkit')
                 plan_lines(mobile,'webkit')
                 line_gestures(mobile,'webkit')

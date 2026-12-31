@@ -20,13 +20,16 @@ async function preview(code) {
   return JSON.parse(Data.fromBytes(Array.from(bytes)).toRawString('UTF-8'));
 }
 
-// Use the installed icon's launch URL. An ordinary https link opens Safari.
-// A phone with a different start path can supply its copied Noter icon link
-// as the widget parameter. Never forward a query, credential or another host.
+// Match the saved Home Screen link when available, otherwise use
+// the manifest ID. Only explicitly opt in to the named local shortcut.
+// Never pass note contents, pairing data or arbitrary URLs to Shortcuts.
 function appLink() {
-  const path = (args.widgetParameter || '').trim().replace(/^https:\/\/noter\.ryankrajniak\.com/i, '');
+  const parameter = (args.widgetParameter || '').trim();
+  if (parameter.toLowerCase() === 'shortcut')
+    return 'shortcuts://run-shortcut?name=Open%20Noter';
+  const path = parameter.replace(/^https:\/\/noter\.ryankrajniak\.com/i, '');
   return 'webapp://noter.ryankrajniak.com' +
-    (/^\/(?:[a-z0-9_-]+(?:\/[a-z0-9_-]+)?\/?)?$/i.test(path) ? path : '/base/now');
+    (/^\/(?:[a-z0-9_-]+(?:\/[a-z0-9_-]+)?\/?)?$/i.test(path) ? path : '/');
 }
 
 function clock(date, seconds = false) {
@@ -40,13 +43,15 @@ function draw(view, message) {
   widget.backgroundColor = new Color('#17191c');
   widget.setPadding(1, 5, 5, 5);
   widget.spacing = 0;
-  widget.url = appLink();
+  const launch = appLink();
+  widget.url = launch;
   widget.refreshAfterDate = new Date(Date.now() + (view ? 10 : 5) * 60000);
   const header = widget.addStack();
   header.centerAlignContent();
   header.spacing = 0;
   header.addSpacer(9);
   const title = header.addText('Scratch');
+  title.url = launch;
   title.font = Font.boldSystemFont(12);
   title.textColor = new Color('#8de9cb');
   header.addSpacer();
@@ -79,12 +84,14 @@ function draw(view, message) {
   }
   if (view?.lines?.length) {
     const body = widget.addImage(drawLines(view));
+    body.url = launch;
     body.resizable = true;
     body.applyFittingContentMode();
     body.centerAlignImage();
   } else {
     widget.addSpacer(3);
     const text = widget.addText(message || 'Nothing in Scratch');
+    text.url = launch;
     text.font = Font.systemFont(12);
     text.textColor = new Color('#b5bcc6');
     widget.addSpacer();

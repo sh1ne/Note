@@ -396,6 +396,7 @@ body:has(.editor-shell) {
   user-select: none;
   -webkit-touch-callout: none;
 }
+.tiptap img.ProseMirror-selectednode { outline: 2px solid #48bea1; outline-offset: -2px; }
 .photo-preview::backdrop { background: black; }
 .tiptap ::selection { background: #81d4f5; color: #081525; }
 @media (hover: none) {

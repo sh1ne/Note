@@ -1,8 +1,6 @@
 import { Extension } from '@tiptap/core';
-import { lift } from '@tiptap/pm/commands';
 import { closeHistory } from '@tiptap/pm/history';
-import { liftListItem } from '@tiptap/pm/schema-list';
-import { Plugin, PluginKey, TextSelection, type Transaction } from '@tiptap/pm/state';
+import { Plugin, PluginKey, type Transaction } from '@tiptap/pm/state';
 import { ReplaceStep } from '@tiptap/pm/transform';
 import type { Node } from '@tiptap/pm/model';
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
@@ -33,60 +31,6 @@ const listWidths = new Plugin<DecorationSet>({
   },
   props: { decorations(state) { return this.getState(state); } },
 });
-
-// A fresh iOS list item sometimes contains only a nonbreaking space or
-// invisible placeholder. Never consume a real character or a selection.
-function numberedStart(view: EditorView) {
-  const { selection } = view.state;
-  const { $from } = selection;
-  if (view.composing || !(selection instanceof TextSelection) || !selection.empty ||
-      $from.depth < 3 || $from.node(-1).type.name !== 'listItem' ||
-      $from.node(-2).type.name !== 'orderedList') return;
-  // Count document positions, including images and hard breaks as non-space
-  // characters. iOS can leave the caret on either side of its padding.
-  const text = $from.parent.textBetween(0, $from.parent.content.size, '', '\ufffc');
-  const padding = text.match(/^[ \t\u00a0\u200b\u202f\ufeff]*/u)![0].length;
-  if ($from.parentOffset > padding) return;
-  return { pos: $from, padding };
-}
-
-export function removeNumber(view: EditorView) {
-  const start = numberedStart(view);
-  if (!start) return false;
-  const { pos, padding } = start;
-  let state = view.state;
-  const tr = state.tr;
-  if (padding) {
-    tr.delete(pos.start(), pos.start() + padding);
-    state = state.apply(tr);
-  }
-  // Older notes may have another paragraph under the previous number.
-  // Lift just that paragraph. Group any placeholder cleanup with this edit.
-  const command = pos.index(-1) > 0 ? lift : liftListItem(state.schema.nodes.listItem);
-  return command(state, lifted => {
-    if (!tr.docChanged) { view.dispatch(lifted); return; }
-    for (const step of lifted.steps) tr.step(step);
-    view.dispatch(tr.setSelection(TextSelection.near(tr.doc.resolve(lifted.selection.from))).scrollIntoView());
-  });
-}
-
-export function numberBeforeInput(view: EditorView, event: InputEvent) {
-  if (event.inputType !== 'deleteContentBackward' || event.isComposing || !numberedStart(view))
-    return false;
-  if (event.cancelable) {
-    if (!removeNumber(view)) return false;
-    event.preventDefault();
-    return true;
-  }
-  // WebKit can issue a non-cancelable delete with no keydown. Wait for
-  // its native edit and never apply a second deletion to a changed document.
-  const { doc, selection } = view.state;
-  requestAnimationFrame(() => {
-    if (!view.isDestroyed && view.state.doc === doc && view.state.selection.eq(selection))
-      removeNumber(view);
-  });
-  return false;
-}
 
 // A word includes its leading space, so Undo on "buy milk" leaves "buy".
 // Keyboard suggestions, paste, list edits, swipes and formatting stand alone.
@@ -134,3 +78,17 @@ export const EditSteps = Extension.create({
     })];
   },
 });
+
+// The iOS fallback in ProseMirror waits up to 200 ms for a native
+// paragraph mutation. A quick Backspace or another word can arrive
+// first. Run the normal Enter keymap synchronously for a cancellable
+// Return. Leave IME confirmation, soft breaks and modified keys alone.
+export function mobileReturn(view: EditorView, event: KeyboardEvent) {
+  if (event.key !== 'Enter' || event.keyCode !== 13 || !event.cancelable || event.isComposing ||
+      view.composing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+      !/Apple Computer/.test(navigator.vendor) ||
+      (!/Mobile\//.test(navigator.userAgent) && navigator.maxTouchPoints <= 2)) return false;
+  if (!view.someProp('handleKeyDown', handler => handler(view, event))) return false;
+  event.preventDefault();
+  return true;
+}

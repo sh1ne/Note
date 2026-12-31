@@ -1,13 +1,51 @@
-import { Selection, TextSelection } from '@tiptap/pm/state';
+import { AllSelection, Selection, TextSelection } from '@tiptap/pm/state';
+import { tapNumber } from './numberedBackspace';
 import { useEffect } from 'react';
 import type { Editor } from '@tiptap/react';
 import type { EditorView } from '@tiptap/pm/view';
+
+// Selecting the whole document can leave the user looking at blank lines
+// below the actual selection. Reveal the first visible content, preserving
+// every blank paragraph, text mark and image in the range.
+function revealSelected(view: EditorView, page: HTMLElement) {
+  if (!(view.state.selection instanceof AllSelection)) return false;
+  let first: number | undefined;
+  view.state.doc.descendants((node, pos) => {
+    if (first !== undefined) return false;
+    if (node.type.name === 'image') first = pos;
+    if (node.isText) {
+      const index = node.text!.search(/[^\s\u200b\ufeff]/u);
+      if (index >= 0) first = pos + index;
+    }
+  });
+  if (first === undefined) { page.scrollTop = 0; return true; }
+  const box = page.getBoundingClientRect();
+  const at = view.coordsAtPos(first);
+  const inset = parseFloat(getComputedStyle(page).scrollPaddingBottom) || 8;
+  if (at.top < box.top || at.bottom > box.bottom - inset) page.scrollTop += at.top - box.top - 10;
+  return true;
+}
+
+export function selectNote(editor: Editor) {
+  const { view } = editor;
+  view.dom.focus({ preventScroll: true });
+  editor.commands.selectAll();
+  view.focus();
+  const reveal = () => {
+    if (view.isDestroyed) return;
+    const page = view.dom.closest<HTMLElement>('.editor-scroll');
+    if (page) revealSelected(view, page);
+  };
+  reveal();
+  requestAnimationFrame(reveal);
+}
 
 // Keep the action bar outside the scrollable document. Move the note only if
 // the actual caret would be hidden by the keyboard or formatting controls.
 export function revealCaret(view: EditorView) {
   const page = view.dom.closest<HTMLElement>('.editor-scroll');
-  if (!page || !view.hasFocus() || !view.state.selection.empty) return false;
+  if (!page || !view.hasFocus()) return false;
+  if (!view.state.selection.empty) return revealSelected(view, page);
   const bounds = page.getBoundingClientRect();
   const pos = view.coordsAtPos(view.state.selection.head);
   const inset = Math.min(parseFloat(getComputedStyle(page).scrollPaddingBottom) || 8,
@@ -103,10 +141,15 @@ export function useTextTap(editor: Editor | null) {
         event.button !== 0 ||
         event.defaultPrevented ||
         control(event.target) ||
-        view.composing ||
-        !belowText(view, event.clientY)
+        view.composing
       )
         return;
+      if (!event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey &&
+          tapNumber(view, event.target, event.clientX, event.clientY)) {
+        event.preventDefault();
+        return;
+      }
+      if (!belowText(view, event.clientY)) return;
       event.preventDefault();
       place(view, Selection.atEnd(view.state.doc));
     };
@@ -144,6 +187,10 @@ export function useTextTap(editor: Editor | null) {
       const previous = lastTap;
       lastTap = event.timeStamp;
       if (previous && lastTap - previous < 300) return;
+      if (tapNumber(view, event.target, x, y)) {
+        event.preventDefault();
+        return;
+      }
       const range = document.caretRangeFromPoint?.(x, y);
       const text = range?.startContainer;
       if (!range || !text || text.nodeType !== Node.TEXT_NODE || !area.contains(text)) return;

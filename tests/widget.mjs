@@ -36,7 +36,7 @@ class Stack {
   rows = [];
   addImage(canvas) {
     this.canvas = canvas;
-    return {applyFittingContentMode() {}, centerAlignImage() {}};
+    return this.body = {applyFittingContentMode() {}, centerAlignImage() {}};
   }
   addRefreshButton(name) { this.refresh = name; }
   setAction(label, options) { this.action = [label,options.id]; }
@@ -44,7 +44,7 @@ class Stack {
   addSpacer() {}
   addStack() { return this; }
   centerAlignContent() {}
-  addText(text) { this.rows.push(text); return {}; }
+  addText(text) { this.rows.push(text); const item = {}; if (text === "Scratch") this.title = item; return item; }
   async presentMedium() { screen = this; }
 }
 async function run(family, widgetParameter = null) {
@@ -95,9 +95,14 @@ assert.equal(texts.at(-1).text,'Row 13');
 assert(texts.at(-1).pos.x>150 && texts.every(t=>t.pos.y+14<=132));
 assert(rects.some(rect=>rect.h<1 && rect.w>55 && rect.w<71));
 assert.equal((await run()).canvas.texts[0].text,'Meal prep:');
-assert.equal(medium.url,'webapp://noter.ryankrajniak.com/base/now');
+assert.equal(medium.url,'webapp://noter.ryankrajniak.com/');
+assert.equal(medium.body.url,medium.url);
+assert.equal(medium.title.url,medium.url);
 assert.equal((await run('accessoryRectangular')).rows[1],'Choose Medium');
 assert.equal(hits,3);
+assert.equal((await run('medium','https://noter.ryankrajniak.com/base/now')).body.url,'webapp://noter.ryankrajniak.com/base/now');
+assert.equal((await run('medium','shortcut')).body.url,'shortcuts://run-shortcut?name=Open%20Noter');
+assert.equal((await run('medium','shortcut?input=clipboard')).url,medium.url);
 assert.equal((await run('medium','https://noter.ryankrajniak.com/')).url,'webapp://noter.ryankrajniak.com/');
 assert.equal((await run('medium','https://example.com/')).url,medium.url);
 assert.equal((await run('medium','//example.com')).url,medium.url);
