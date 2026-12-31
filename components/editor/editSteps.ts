@@ -15,8 +15,9 @@ function numberWidths(doc: Node) {
     if (node.type.name !== 'orderedList') return;
     const first = Number(node.attrs.start);
     const digits = Math.max(String(first).length, String(first + node.childCount - 1).length);
-    if (digits > 1) widths.push(Decoration.node(pos, pos + node.nodeSize,
-      { style: `--number-width: ${digits}ch` }));
+    // Safari needs an explicit list role when native markers are hidden.
+    widths.push(Decoration.node(pos, pos + node.nodeSize,
+      { role: 'list', style: `--number-width: ${digits}ch` }));
   });
   return DecorationSet.create(doc, widths);
 }

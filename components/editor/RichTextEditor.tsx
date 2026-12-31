@@ -156,7 +156,7 @@ export default function RichTextEditor({
       <EditorToolbar editor={editor} />
       <PhotoViewer editor={editor} />
       <div className="editor-scroll">
-        <div className="writing-surface pt-3 pb-4 pl-[3px]">
+        <div className="writing-surface pt-3 pl-[3px]">
           <EditorContent editor={editor} />
           <LineControls editor={editor} />
         </div>
@@ -212,19 +212,30 @@ export default function RichTextEditor({
         .tiptap ul[data-type="taskList"] li > div > p[style*="text-align: justify"] {
           text-align: justify !important;
         }
-        /* Let the browser paint the real marker. Keep only its digits,
-           period and a small gap in the gutter, even at larger font sizes. */
         .tiptap ul:not([data-type="taskList"]) {
           list-style: disc outside;
           padding-inline-start: 1.1em;
           margin: 0;
         }
         .tiptap ol {
-          list-style: decimal outside;
+          list-style: none;
           font-variant-numeric: tabular-nums;
           --number-width: 1ch;
-          padding-inline-start: calc(var(--number-width) + .65em);
+          --gutter: calc(var(--number-width) + .6em);
+          padding-inline-start: var(--gutter);
           margin: 0;
+        }
+        /* Native outside markers are right-aligned with a browser-specific
+           offset. Pin the actual ordinal to the same edge as a plain line.
+           Keep the built-in list counter so pasted starts and nesting work. */
+        .tiptap ol > li { position: relative; }
+        .tiptap ol > li::before {
+          content: counter(list-item) ".";
+          position: absolute;
+          inset-inline-start: calc(-1 * var(--gutter));
+          top: 0;
+          user-select: none;
+          -webkit-user-select: none;
         }
         .tiptap :is(ol,ul:not([data-type="taskList"])) > li {
           margin: 0;

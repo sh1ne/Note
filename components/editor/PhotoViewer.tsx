@@ -108,8 +108,13 @@ export default function PhotoViewer({ editor }: {editor: Editor}) {
 
   if (!photo) return null;
   return (
-    <dialog ref={dialog} aria-label="Photo preview" className="photo-preview" onClose={() => show(undefined)}>
-      <div className="flex items-center gap-1 px-3">
+    <dialog ref={dialog} aria-label="Photo preview" className="photo-preview" onClose={() => show(undefined)}
+      onClick={event => {
+        if (event.target === event.currentTarget) event.currentTarget.close();
+      }}>
+      <div className="flex items-center gap-1 px-3" onClick={event => {
+        if (event.target === event.currentTarget) dialog.current?.close();
+      }}>
         <button type="button" onClick={selectImage} className="h-12 px-2 mr-auto">Select</button>
         <button type="button" onClick={() => adjust.current(0)} className="h-12 px-3">Fit</button>
         <button type="button" onClick={() => adjust.current(0.5)} aria-label="Zoom out" className="w-12 h-12 text-2xl">−</button>

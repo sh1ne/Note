@@ -282,10 +282,25 @@ def photo_viewer(page):
     page.keyboard.press('ArrowRight')
     picture.click()
     expect(preview).to_be_visible()
-    preview.get_by_role('button',name='Close photo').click()
+    preview.get_by_role('button',name='Fit',exact=True).tap()
+    box=panel.bounding_box()
+    # Our square test photo is letterboxed on both portrait and desktop.
+    # A tap on the photo and a drag over a black bar must keep the zoom open.
+    x,y=box['width']/2,box['height']/2
+    panel.tap(position={'x':x,'y':y})
+    expect(preview).to_be_visible()
+    mx,my=(8,y) if x>y else (x,8)
+    page.mouse.move(box['x']+mx,box['y']+my)
+    page.mouse.down()
+    page.mouse.move(box['x']+mx+24,box['y']+my+18)
+    page.mouse.up()
+    expect(preview).to_be_visible()
+    panel.tap(position={'x':mx,'y':my})
     expect(preview).to_have_count(0)
+    expect(picture).to_have_attribute('src',original)
     assert not stored(page,'syncQueue')
     print('PASS photo single tap, pinch, zoom out, selection and mouse click without changes')
+    print('PASS only a stationary tap outside the visible photo closes the preview')
 
 
 
@@ -1208,6 +1223,14 @@ def widget_setup(p, browser):
     button('Copy script').tap()
     assert p.evaluate("window.testCopy.startsWith('// Noter Scratch for Scriptable')")
     button('Enable preview').tap()
+    help_link=p.get_by_text('Widget opens Scriptable?',exact=True)
+    help_link.tap()
+    button('Copy app link').tap()
+    assert p.evaluate("window.testCopy")=='webapp://noter.ryankrajniak.com/base/now'
+    expect(p.get_by_role('link',name='Test shortcut')).to_have_attribute('href',
+        'shortcuts://run-shortcut?name=Open%20Noter')
+    help_link.tap()
+    print('PASS',browser,'widget launch help uses only the installed app address and named shortcut')
     button('Copy pairing code').tap()
     code = p.evaluate("window.testCopy")
     token,key = code.split('.')
@@ -1288,14 +1311,31 @@ def offline_layout(p,browser):
       visualViewport.dispatchEvent(new Event('resize'));
     }""")
     p.wait_for_function("()=>document.querySelector('.book-frame').classList.contains('keyboard-up')")
-    p.keyboard.type(' end')
-    p.wait_for_function("""()=> document.querySelector('.tiptap p:last-child').getBoundingClientRect().bottom
-        <= document.querySelector('.editor-scroll').getBoundingClientRect().bottom-60""")
+    for i in range(3):
+        p.keyboard.press('Enter')
+        p.keyboard.insert_text('Next')
+        p.wait_for_function("""()=>{
+          const last=document.querySelector('.tiptap > p:last-child').getBoundingClientRect();
+          const gap=document.querySelector('.editor-scroll').getBoundingClientRect().bottom-last.bottom;
+          return gap>=0 && gap<=12;
+        }""")
     assert bar.bounding_box()['y'] < 2
+    # Browser mode still allows scrolling by hand past an unreported overlay.
+    scroller=p.locator('.editor-scroll')
+    assert scroller.evaluate("""s=>{
+      s.scrollTop=s.scrollHeight;
+      return s.getBoundingClientRect().bottom-s.querySelector('.tiptap > p:last-child').getBoundingClientRect().bottom>=60
+    }""")
     p.evaluate("""() => {delete visualViewport.height; visualViewport.dispatchEvent(new Event('resize'))}""")
     expect(p.locator('nav')).to_be_visible()
     synced(p)
-    print('PASS',browser,'last line clears a 60px iPhone accessory bar')
+    print('PASS',browser,'repeated Return keeps the last line visible near the keyboard with optional extra scroll')
+    new_lines(p, ['Read '+str(i) for i in range(36)])
+    assert scroller.evaluate("""s=>{
+      s.scrollTop=s.scrollHeight;
+      return Math.abs(s.getBoundingClientRect().bottom-s.querySelector('.tiptap > p:last-child').getBoundingClientRect().bottom)<2
+    }""")
+    print('PASS',browser,'reading to the bottom uses the entire editor height')
     new_lines(p, ['One'])
     p.get_by_title('Numbered List',exact=True).tap()
     p.keyboard.press('Enter')
@@ -1329,10 +1369,19 @@ def offline_layout(p,browser):
     p.keyboard.type('Next')
     expect(numbered.locator('li')).to_have_text(['Late start','Next'])
     assert 6 < width() - before < 14
+    def aligned_numbers():
+        assert numbered.evaluate("""ol=>[...ol.children].every(li=>{
+          const mark=getComputedStyle(li,'::before');
+          return mark.content.includes('list-item') && mark.position==='absolute' &&
+            Math.abs(li.getBoundingClientRect().left+parseFloat(mark.left)-
+              ol.closest('.tiptap').getBoundingClientRect().left)<1
+        })""")
+    aligned_numbers()
     for _ in 'Next': p.keyboard.press('ArrowLeft')
     p.keyboard.press('Backspace')
     expect(area.locator(':scope > p')).to_have_text('Next')
     assert width()==before
+    aligned_numbers()
     synced(p)
     print('PASS',browser,'exact list padding at 99, 100 and after removing the last number')
     # Measure the text itself. The enclosing paragraph can be flush even
@@ -1346,6 +1395,7 @@ def offline_layout(p,browser):
         assert abs(x-area.bounding_box()['x'])<1 and x<=4, x
     new_lines(p,['One'])
     p.get_by_title('Numbered List',exact=True).tap()
+    aligned_numbers()
     p.keyboard.press('Enter')
     p.keyboard.insert_text(' ')
     p.keyboard.press('Backspace')

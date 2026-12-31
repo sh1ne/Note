@@ -101,7 +101,12 @@ assert.equal(medium.title.url,medium.url);
 assert.equal((await run('accessoryRectangular')).rows[1],'Choose Medium');
 assert.equal(hits,3);
 assert.equal((await run('medium','https://noter.ryankrajniak.com/base/now')).body.url,'webapp://noter.ryankrajniak.com/base/now');
-assert.equal((await run('medium','shortcut')).body.url,'shortcuts://run-shortcut?name=Open%20Noter');
+const shortcut = await run('medium',' Shortcut ');
+for (const target of [shortcut, shortcut.body, shortcut.title])
+  assert.equal(target.url,'shortcuts://run-shortcut?name=Open%20Noter');
+assert.deepEqual(shortcut.action,['Refresh Scratch','refresh']);
+assert.equal(keys.size,1);
+console.log('PASS shortcut on widget, note text and title, independent refresh and existing pairing');
 assert.equal((await run('medium','shortcut?input=clipboard')).url,medium.url);
 assert.equal((await run('medium','https://noter.ryankrajniak.com/')).url,'webapp://noter.ryankrajniak.com/');
 assert.equal((await run('medium','https://example.com/')).url,medium.url);

@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useBook } from './Book';
 
+const launch = 'webapp://noter.ryankrajniak.com/base/now';
+const shortcut = 'shortcuts://run-shortcut?name=Open%20Noter';
+
 export default function WidgetSetup() {
   const { widget, sync } = useBook();
   const [script, setScript] = useState('');
@@ -43,6 +46,18 @@ export default function WidgetSetup() {
       : <p>In <a className="underline" target="_blank" rel="noopener noreferrer"
           href="https://apps.apple.com/us/app/scriptable/id1405459188">Scriptable</a>, tap + and paste the script. Name it Scratch.</p>}
     <button className={button} disabled={!script} onClick={() => copy(script, 'Script')}>Copy script</button>
+    {widget.code && <details>
+      <summary className="cursor-pointer py-3">Widget opens Scriptable?</summary>
+      <ol className="list-decimal pl-5 space-y-3">
+        <li>In Apple Shortcuts, create <strong>Open Noter</strong>. Add <strong>Open URLs</strong> and paste the app link.
+          <div><button className="min-h-11 underline" onClick={() => copy(launch, 'App link')}>Copy app link</button></div>
+        </li>
+        <li>Run it in Shortcuts. Once the installed Noter opens, return here and try the same link the widget uses.
+          <div><a className="inline-flex items-center min-h-11 underline" href={shortcut}>Test shortcut</a></div>
+        </li>
+        <li>Hold the widget → Edit “Scriptable”. Replace the entire Parameter with <strong>shortcut</strong>. Tap outside, then tap ↻ and try the note text.</li>
+      </ol>
+    </details>}
     {!widget.code && <p>Enable the preview. Copy the private code, run Scratch in Scriptable and paste the code. Tap Pair.</p>}
     <div className="flex items-center flex-wrap gap-3">
       {widget.code && <button className={button} disabled={widget.busy}

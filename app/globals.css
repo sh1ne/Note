@@ -310,10 +310,14 @@ body:has(.editor-shell) {
   padding: 0;
 }
 .keyboard-up [data-bottom-nav] { display: none; }
-/* A scrollable tail, only during text entry. iOS can overlay its keyboard
-   controls on the reported viewport without issuing another resize. */
-.keyboard-up .editor-scroll { scroll-padding-bottom: 72px; }
-.keyboard-up .writing-surface { padding-bottom: 80px; }
+/* The frame already ends at the visual viewport. Don't scroll the caret
+   up by a second keyboard bar. A manual scroll can still clear a browser
+   accessory that overlays the viewport without triggering a resize. */
+.keyboard-up .editor-scroll { scroll-padding-bottom: 10px; }
+.keyboard-up .writing-surface { padding-bottom: 10px; }
+@media (display-mode: browser) {
+  .keyboard-up .writing-surface { padding-bottom: 68px; }
+}
 .editor-shell .notebook-header [role="status"] { white-space: nowrap; }
 @media (max-width: 350px) {
   .editor-shell .notebook-header [role="status"] { font-size: 10px; }

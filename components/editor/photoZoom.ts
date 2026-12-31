@@ -21,13 +21,21 @@ export function usePhotoZoom(src: string, initial: number) {
     if (!src || !pane || !image) return;
     const points = new Map<number, Point>();
     let pose: Pose = { x: 0, y: 0, scale: initial };
+    let halfWidth = 0, halfHeight = 0;
+    let blankTap: Point | undefined;
+    // The <img> fills the panel even where object-fit leaves black bars.
+    // Hit-test the painted pixels using the same transform as pan and zoom.
+    const outside = (p: Point) => halfWidth > 0 && halfHeight > 0 &&
+      (Math.abs(p.x - pose.x) > halfWidth || Math.abs(p.y - pose.y) > halfHeight);
     function paint(next: Pose) {
       if (!pane || !image || !image.naturalWidth || !pane.clientWidth) return;
       const w = pane.clientWidth, h = pane.clientHeight;
       const fit = Math.min(w / image.naturalWidth, h / image.naturalHeight);
       const { scale } = next;
-      const x = clamp(next.x, Math.max(0, (image.naturalWidth * fit * scale - w) / 2));
-      const y = clamp(next.y, Math.max(0, (image.naturalHeight * fit * scale - h) / 2));
+      halfWidth = image.naturalWidth * fit * scale / 2;
+      halfHeight = image.naturalHeight * fit * scale / 2;
+      const x = clamp(next.x, Math.max(0, halfWidth - w / 2));
+      const y = clamp(next.y, Math.max(0, halfHeight - h / 2));
       pose = { scale, x, y };
       image.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0) scale(' + scale + ')';
     }
@@ -43,19 +51,32 @@ export function usePhotoZoom(src: string, initial: number) {
       return { x: e.clientX - rect.left - rect.width / 2, y: e.clientY - rect.top - rect.height / 2 };
     };
     function down(e: PointerEvent) {
+      blankTap = undefined;
       if (e.button !== 0 || points.size >= 2) return;
-      points.set(e.pointerId, position(e));
+      const p = position(e);
+      if (!points.size && outside(p)) blankTap = p;
+      points.set(e.pointerId, p);
       if (pane?.hasPointerCapture(e.pointerId) === false)
         try { pane.setPointerCapture(e.pointerId); } catch { /* contact ended */ }
     }
     function move(e: PointerEvent) {
       if (!points.has(e.pointerId)) return;
+      const p = position(e);
+      if (blankTap && Math.hypot(p.x - blankTap.x, p.y - blankTap.y) > 9) blankTap = undefined;
       const from = gesture(points);
-      points.set(e.pointerId, position(e));
+      points.set(e.pointerId, p);
       const to = gesture(points);
       moveBy(to.distance / from.distance, from, to);
     }
-    const end = (e: PointerEvent) => { points.delete(e.pointerId); };
+    const end = (e: PointerEvent) => {
+      if (!points.delete(e.pointerId)) return;
+      if (blankTap && e.type === 'pointerup') {
+        const p = position(e);
+        if (outside(p) && Math.hypot(p.x - blankTap.x, p.y - blankTap.y) <= 9)
+          pane.closest('dialog')?.close();
+      }
+      blankTap = undefined;
+    };
     const reset = () => paint(pose);
     const observer = new ResizeObserver(reset);
     observer.observe(pane);

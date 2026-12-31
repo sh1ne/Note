@@ -45,7 +45,7 @@ The live site is [Noter](https://noter.ryankrajniak.com/) with [Now](https://not
 - [ ] Verify encrypted records contain no readable notebook name, title, note body or image link.
 - [ ] Verify the Home Screen icon from Safari opens Now in the default notebook, including after changing the default.
 - [ ] Open Now from Safari and the installed app. Time the launch and unlock separately. After idle lock, confirm that AutoFill offers the passphrase and that the email login is still separate.
-- [ ] With test data, pair **More → iPhone widget** in Scriptable. Verify bold, underline, wrapping and more than four rows on Medium. Try 18 short entries and confirm the two columns read top to bottom. Check numbered lists, system font and tight margins. Tap the body and confirm which screen opens in the installed app. Test the copied Home Screen address as the widget parameter if necessary.
+- [ ] With test data, pair **More → iPhone widget** in Scriptable. Verify bold, underline, wrapping and more than four rows on Medium. Try 18 short entries and confirm the two columns read top to bottom. Check numbered lists, system font and tight margins. If tapping the body stays in Scriptable, test **Open Noter** first in Shortcuts, then from the widget with **Parameter** set to `shortcut`. Check that the refresh arrow still updates the preview.
 - [ ] Replace the script on a paired phone. After a desktop edit, tap **Update preview** and **↻**. Verify **Checked** advances on a successful read and the edit appears without pairing again. Verify **Turn off** revokes access.
 - [ ] Type three words quickly. Tap Undo three times and check that one word disappears per tap. Redo all three. Paste a phrase, then Undo once.
 - [ ] Start a second numbered item. Press Backspace at the start with and without text. The first item keeps its number and the second returns to the left margin. Check the actual caret and first letter on a new blank item and the third item of five. Tap a number to remove just that marker. After removing an empty number press Backspace again and verify the blank line disappears without restarting numbering.
@@ -66,7 +66,9 @@ The live site is [Noter](https://noter.ryankrajniak.com/) with [Now](https://not
 - [ ] Edit offline, wait for Saved here · Offline, close the app, reopen and unlock offline. Reconnect with the app open. Check for exactly one updated note.
 - [ ] Add different plain paragraphs at the end of an unchanged plain note on both devices. Verify both additions survive reconnect.
 - [ ] Edit the same line differently on both devices while one is offline. Reconnect and choose **Open my copy**. Verify both versions are accessible.
-- [ ] On iPhone, type offline with the keyboard open. The header stays still and the final line scrolls above the keyboard controls.
+- [ ] On iPhone, type offline with the keyboard open. The header stays still and the final line stays just above the keyboard controls after several Returns. Dismiss the keyboard and scroll to the end. Only the tap buffer should remain above the bottom buttons.
+- [ ] Compare the start of a plain paragraph with the first digit of 1, 10 and 100. Check tap-to-remove and Backspace, including the first typed character after lifting an item.
+- [ ] Check a wide photo at two zoom levels. Tapping a black bar closes it. Dragging or pinching from the same bar keeps it open.
 - [ ] Check lists, formatting, search, theme, font, notebook management and an encrypted export opened in the offline viewer.
 - [ ] Check the save indicator with a text edit and a photo. Delete disposable notes from All Notes, verify the confirmed count, then restore one from another device. Cancel Empty Trash and confirm all remaining notes are still there. Only test permanent deletion with disposable records in isolation.
 - [ ] If any release fails, keep local copies intact. Revert app commits only to a compatible encrypted build. Do not relax permission rules to recover access.
