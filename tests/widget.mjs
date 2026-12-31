@@ -47,10 +47,13 @@ class Stack {
   addText(text) { this.rows.push(text); const item = {}; if (text === "Scratch") this.title = item; return item; }
   async presentMedium() { screen = this; }
 }
-async function run(family, widgetParameter = null) {
+let opened;
+async function run(family, widgetParameter = null, queryParameters = {}) {
   screen = undefined;
   await runInNewContext('(async()=>{' + script + '})()', {
-    args: {widgetParameter}, config: {runsInApp: !family, runsInWidget: !!family, widgetFamily: family},
+    Safari: { open: url => { opened = url; } },
+    URLScheme: { forRunningScript: () => 'scriptable:///run?scriptName=Scratch' },
+    args: {widgetParameter, queryParameters}, config: {runsInApp: !family, runsInWidget: !!family, widgetFamily: family},
     Keychain: {contains: k => keys.has(k), get: k => keys.get(k), set: (k,v) => keys.set(k,v)},
     Script: {setWidget: w => { screen = w; }, complete() {}},
     ListWidget: Stack, Color: class {}, Font: {
@@ -101,6 +104,15 @@ assert.equal(medium.title.url,medium.url);
 assert.equal((await run('accessoryRectangular')).rows[1],'Choose Medium');
 assert.equal(hits,3);
 assert.equal((await run('medium','https://noter.ryankrajniak.com/base/now')).body.url,'webapp://noter.ryankrajniak.com/base/now');
+const fast = await run('medium', 'fast');
+for (const target of [fast, fast.title, fast.body])
+  assert.equal(target.url, 'scriptable:///run?scriptName=Scratch&noterOpen=1');
+const requests = hits;
+assert.equal(await run(null, null, {noterOpen:'1', url:'https://example.org/'}), undefined);
+assert.equal(opened, 'webapp://noter.ryankrajniak.com/base/now');
+assert.equal(hits, requests);
+assert.deepEqual(fast.action,['Refresh Scratch','refresh']);
+console.log('PASS fast tap opens only the installed Noter link without a preview request');
 const shortcut = await run('medium',' Shortcut ');
 for (const target of [shortcut, shortcut.body, shortcut.title])
   assert.equal(target.url,'shortcuts://run-shortcut?name=Open%20Noter');

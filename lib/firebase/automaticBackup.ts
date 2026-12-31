@@ -1,6 +1,6 @@
 import { collection, getDocsFromServer, query, where } from 'firebase/firestore';
 import { useEffect, useRef, useState } from 'react';
-import { getSyncQueue } from '../utils/localStorage';
+import { getSyncQueue, sameVersion } from '../utils/localStorage';
 import type { Note, Notebook } from '../types';
 import { unlocked, unseal } from '../vault';
 import { db } from './config';
@@ -10,7 +10,10 @@ import { backup } from './storage';
 import { applyArchive, inspectArchive, checkReady, RestoreError, type Archive } from './restore';
 
 export type Version = { id: string; at: string; revision: string; sha: string };
-type History = { versions: Version[]; message: string; failed?: boolean };
+type History = {
+  versions: Version[]; message: string; failed?: boolean;
+  verification?: 'reading' | 'verified' | 'behind' | 'unavailable';
+};
 const initial: History = { versions: [], message: 'Waiting for Firebase' };
 const tooLarge = 'Cloud backup exceeds 24 MB. Save an encrypted copy below.';
 const interval = 5 * 60_000;
@@ -27,7 +30,7 @@ async function request(uid: string, path: string, signal: AbortSignal, body?: st
 
 // Never merge this read into the editor. A concurrent edit remains in the
 // normal sync queue. Only active notes from confirmed server reads are eligible.
-async function snapshot(uid: string, last?: Version) {
+async function serverState(uid: string) {
   const mine = where('userId', '==', uid);
   const [books, docs] = await Promise.all([
     getDocsFromServer(query(collection(db, 'noterBooks'), mine)),
@@ -48,6 +51,11 @@ async function snapshot(uid: string, last?: Version) {
       docs.docs.map((d) => [d.id, d.get('box'), d.get('revision'), d.get('tabId')]),
     ]),
   );
+  return { books, docs, revision };
+}
+
+async function snapshot(uid: string, last?: Version) {
+  const { books, docs, revision } = await serverState(uid);
   if (last?.revision === revision) return;
   const notes = docs.docs.map(readNote);
   const notebooks = books.docs.map((d) => ({
@@ -91,11 +99,32 @@ async function upload(uid: string, copy: { body: string; revision: string }, sig
   return saved;
 }
 
+// Read back the actual Cloudflare payload, including every referenced photo.
+// The timestamp, a successful upload and a matching revision alone are insufficient.
+async function verifyArchive(uid: string, version: Version, signal: AbortSignal) {
+  await checkReady(uid, signal);
+  const data = inspectArchive(uid, await verifiedDownload(uid, version, signal));
+  const { books, docs, revision } = await serverState(uid);
+  await checkReady(uid, signal);
+  if (revision !== version.revision) return 'behind';
+  const matches = data.books.size === books.size && data.notes.size === docs.size &&
+    books.docs.every(d => {
+      const book = data.books.get(d.id);
+      return book && book.name === unseal<string>('book:' + d.id, d.get('name')) &&
+        book.slug === d.get('slug') && book.isDefault === d.get('isDefault');
+    }) && docs.docs.every(d => {
+      const note = readNote(d), saved = data.notes.get(d.id);
+      return sameVersion(note, saved) && note.isArchived === saved?.isArchived;
+    });
+  return matches ? 'verified' : 'unavailable';
+}
+
 export function useAutomaticBackup(uid: string, fresh: boolean, notes: Note[] | undefined) {
   const [history, setHistory] = useState<History>(initial);
   const [checking, setChecking] = useState(false);
   const schedule = useRef<() => void>(() => {});
   const ready = useRef(false);
+  const verifyNow = useRef<() => void>(() => {});
   const retryNow = useRef<() => void>(() => {});
   const restoreNow = useRef<(version: Version) => Promise<void>>(async () => {
     throw Error('Unavailable');
@@ -106,6 +135,7 @@ export function useAutomaticBackup(uid: string, fresh: boolean, notes: Note[] | 
     let timer = 0;
     let busy = false;
     let dirty = true;
+    // The system clock can jump when the user corrects the time.
     let next = 0;
     let versions: Version[] = [];
     setChecking(false);
@@ -114,7 +144,7 @@ export function useAutomaticBackup(uid: string, fresh: boolean, notes: Note[] | 
       if (signal.aborted || busy || !dirty || !ready.current || !navigator.onLine || document.hidden)
         return;
       // Frequent sync events must not indefinitely postpone an existing check.
-      if (!timer) timer = window.setTimeout(run, Math.max(2500, next - Date.now()));
+      if (!timer) timer = window.setTimeout(run, Math.max(2500, next - performance.now()));
     }
     async function run() {
       timer = 0;
@@ -125,7 +155,7 @@ export function useAutomaticBackup(uid: string, fresh: boolean, notes: Note[] | 
       try {
         if ((await getSyncQueue(uid)).length) {
           dirty = true;
-          next = Date.now() + 15000;
+          next = performance.now() + 15000;
           return;
         }
         setHistory({ versions, message: 'Checking backup…' });
@@ -139,14 +169,14 @@ export function useAutomaticBackup(uid: string, fresh: boolean, notes: Note[] | 
           setHistory({ versions, message: 'Backing up…' });
           const saved = await upload(uid, copy, signal);
           versions = [saved, ...versions.filter((v) => v.id !== saved.id)].slice(0, 20);
-          next = Date.now() + interval;
+          next = performance.now() + interval;
         }
         if (!signal.aborted)
           setHistory({ versions, message: versions.length ? '' : 'Waiting for your first note' });
       } catch (error) {
         if (signal.aborted) return;
         dirty = true;
-        next = Date.now() + 60000;
+        next = performance.now() + 60000;
         const message =
           error instanceof Error && error.message === tooLarge
             ? tooLarge
@@ -161,6 +191,26 @@ export function useAutomaticBackup(uid: string, fresh: boolean, notes: Note[] | 
     const change = () => {
       dirty = true;
       plan();
+    };
+    verifyNow.current = async () => {
+      if (busy || signal.aborted || !ready.current || !versions.length) return;
+      busy = true;
+      setChecking(true);
+      setHistory(prev => ({ ...prev, verification: 'reading' }));
+      try {
+        const list: Version[] = await (await request(uid, '', signal)).json();
+        if (!Array.isArray(list) || !list.length || list[0].at < versions[0].at)
+          throw Error('Backup list is still updating');
+        versions = list;
+        const verification = await verifyArchive(uid, versions[0], signal);
+        if (!signal.aborted) setHistory({ versions, message: '', verification });
+      } catch {
+        if (!signal.aborted) setHistory(prev => ({ ...prev, verification: 'unavailable' }));
+      } finally {
+        busy = false;
+        if (!signal.aborted) setChecking(false);
+        plan();
+      }
     };
     retryNow.current = () => {
       if (busy || signal.aborted) return;
@@ -210,9 +260,10 @@ export function useAutomaticBackup(uid: string, fresh: boolean, notes: Note[] | 
   }, [uid]);
   useEffect(() => {
     ready.current = fresh;
+    setHistory(prev => prev.verification === 'verified' ? { ...prev, verification: undefined } : prev);
     if (fresh) schedule.current();
   }, [fresh, notes, uid]);
-  return { ...history, checking, retry: () => retryNow.current(), restore: (v: Version) => restoreNow.current(v) };
+  return { ...history, checking, verify: () => verifyNow.current(), retry: () => retryNow.current(), restore: (v: Version) => restoreNow.current(v) };
 }
 
 async function verifiedDownload(uid: string, version: Version, signal: AbortSignal) {

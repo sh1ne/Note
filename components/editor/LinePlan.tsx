@@ -1,48 +1,28 @@
 'use client';
 
-import { Fragment, type Node } from '@tiptap/pm/model';
+import { type Node } from '@tiptap/pm/model';
 import { Selection } from '@tiptap/pm/state';
 import { closeHistory } from '@tiptap/pm/history';
 import type { Editor } from '@tiptap/react';
 import { useEffect, useRef, useState } from 'react';
 import { details, priorities } from './taskFields';
+import { taskOrder } from './taskOrder';
 import TimeEstimate from './TimeEstimate';
 
-export type PlanTarget = { doc: Node; pos: number; group: number; node: Node };
-function canSort(node: Node) {
-  return node.type.name === 'paragraph' && !!node.textContent.trim() &&
-    !node.content.content.some(child => child.type.name === 'image');
-}
-
+export type PlanTarget = { doc: Node; pos: number; node: Node };
 export function applyPlan(editor: Editor, row: PlanTarget, priority: number, minutes: number) {
-  const { doc, pos, group, node } = row;
+  const { doc, pos, node } = row;
   if (editor.isDestroyed || editor.view.composing || editor.state.doc !== doc || doc.nodeAt(pos) !== node)
     return;
-  const original = details(node);
-  if (original.priority === priority && original.minutes === minutes) return;
   const text = node.isTextblock ? node : node.firstChild;
   if (!text?.isTextblock) return;
   const updated = text.type.create({ ...text.attrs, priority: priority || null, minutes: minutes || null },
     text.content, text.marks);
   const item = node.isTextblock ? updated : node.copy(node.content.replaceChild(0, updated));
+  const { fragment, landing: newPos } = taskOrder(doc, pos, item);
+  if (doc.content.eq(fragment) || !doc.type.validContent(fragment)) return;
   const tr = closeHistory(editor.state.tr);
-  const parent = group === -1 ? doc : doc.nodeAt(group)!;
-  const index = doc.resolve(pos).index();
-  let start = index, end = index;
-  // Rank only the current group. Blank lines, headings and photos separate
-  // plain lists. A time change never undoes a manual drag.
-  if (original.priority !== priority && (group >= 0 || canSort(node))) {
-    const peer = (n: Node) => group >= 0 || canSort(n);
-    while (start > 0 && peer(parent.child(start - 1))) start--;
-    while (end + 1 < parent.childCount && peer(parent.child(end + 1))) end++;
-  }
-  const siblings = parent.content.content.slice(start, end + 1);
-  siblings[index - start] = item;
-  siblings.sort((a, b) => details(b).priority - details(a).priority);
-  const left = group + 1 + parent.content.content.slice(0, start).reduce((sum, n) => sum + n.nodeSize, 0);
-  const fragment = Fragment.fromArray(siblings);
-  tr.replaceWith(left, left + fragment.size, fragment);
-  const newPos = left + siblings.slice(0, siblings.indexOf(item)).reduce((sum, n) => sum + n.nodeSize, 0);
+  tr.replaceWith(0, doc.content.size, fragment);
   tr.setSelection(Selection.near(tr.doc.resolve(newPos + (node.isTextblock ? 1 : 2))));
   editor.view.dispatch(tr);
   editor.view.dispatch(closeHistory(editor.state.tr));

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Editor } from '@tiptap/react';
 import type { Node } from '@tiptap/pm/model';
 import { Selection, TextSelection, type Transaction } from '@tiptap/pm/state';
+import { taskLists as lists } from './taskOrder';
 import { copyLineText } from './lineCopy';
 import LinePlan, { applyPlan, type PlanTarget } from './LinePlan';
 import { details, duration, estimates, justTyping, timeAfterDrag } from './taskFields';
@@ -24,7 +25,6 @@ type Row = {
   removable: boolean;
 };
 
-const lists = new Set(['bulletList', 'orderedList', 'taskList']);
 const doneDistance = 56;
 const leftSwipe = (dx: number, dy: number) => dx >= doneDistance && dx >= dy * 1.5;
 
@@ -146,7 +146,7 @@ export default function LineControls({ editor }: { editor: Editor }) {
     function showPlan(row: Row) {
       if (editor.isDestroyed || editor.view.composing || !row.element.isConnected) return;
       area.blur();
-      setPlan({ doc: editor.state.doc, pos: row.pos, node: row.node, group: row.group });
+      setPlan({ doc: editor.state.doc, pos: row.pos, node: row.node });
     }
     let drag: {
       id: number; doc: Node; row: Row; peers: Row[]; target: Row;

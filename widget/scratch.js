@@ -25,6 +25,9 @@ async function preview(code) {
 // Never pass note contents, pairing data or arbitrary URLs to Shortcuts.
 function appLink() {
   const parameter = (args.widgetParameter || '').trim();
+  // Opt in separately. Never replace an already working shortcut.
+  if (parameter.toLowerCase() === 'fast')
+    return URLScheme.forRunningScript() + '&noterOpen=1';
   if (parameter.toLowerCase() === 'shortcut')
     return 'shortcuts://run-shortcut?name=Open%20Noter';
   const path = parameter.replace(/^https:\/\/noter\.ryankrajniak\.com/i, '');
@@ -100,6 +103,13 @@ function draw(view, message) {
 }
 
 export async function main() {
+  // A tap runs just this fixed launch action. Don't read the Keychain,
+  // request the preview, or accept a URL from the caller.
+  if (config.runsInApp && args.queryParameters?.noterOpen === '1') {
+    Safari.open('webapp://noter.ryankrajniak.com/base/now');
+    Script.complete();
+    return;
+  }
   if (config.runsInWidget) {
     let widget;
     if (config.widgetFamily !== 'medium') {

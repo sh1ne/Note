@@ -47,6 +47,7 @@ The live site is [Noter](https://noter.ryankrajniak.com/) with [Now](https://not
 - [ ] Open Now from Safari and the installed app. Time the launch and unlock separately. After idle lock, confirm that AutoFill offers the passphrase and that the email login is still separate.
 - [ ] With test data, pair **More → iPhone widget** in Scriptable. Verify bold, underline, wrapping and more than four rows on Medium. Try 18 short entries and confirm the two columns read top to bottom. Check numbered lists, system font and tight margins. If tapping the body stays in Scriptable, test **Open Noter** first in Shortcuts, then from the widget with **Parameter** set to `shortcut`. Check that the refresh arrow still updates the preview.
 - [ ] Replace the script on a paired phone. After a desktop edit, tap **Update preview** and **↻**. Verify **Checked** advances on a successful read and the edit appears without pairing again. Verify **Turn off** revokes access.
+- [ ] Try the updated script with `fast` and verify that the note tap skips Shortcuts. Recheck `shortcut` and refresh. Resume the paired standalone app from More and from Backup. Only the idle menu or widget panel should return to Scratch.
 - [ ] Type three words quickly. Tap Undo three times and check that one word disappears per tap. Redo all three. Paste a phrase, then Undo once.
 - [ ] Start a second numbered item. Press Backspace at the start with and without text. The first item keeps its number and the second returns to the left margin. Check the actual caret and first letter on a new blank item and the third item of five. Tap a number to remove just that marker. After removing an empty number press Backspace again and verify the blank line disappears without restarting numbering.
 - [ ] Tap **Synced: Firebase** on a text-only note and verify the result. Add a test picture, repeat and check the count. Confirm an offline edit immediately removes the old result. Use a separate private browser session to confirm the exact text and image without a device cache.
@@ -55,6 +56,7 @@ The live site is [Noter](https://noter.ryankrajniak.com/) with [Now](https://not
 - [ ] Tap, click or hold a photo. Pinch to zoom, drag, use the zoom buttons, fit the image, then choose Select and check the correct photo is highlighted. Scroll over the photo and check that it stays closed.
 - [ ] Hold a text line or its grip for a quarter second. Confirm the highlight, release and check **Line copied** disappears within a second. Paste elsewhere and verify only the line text was copied.
 - [ ] Drag a long line up and down by the dots. Verify the preview follows the finger, the mint marker matches where it lands and Undo restores the order. Dragging and swiping should leave the clipboard alone.
+- [ ] Set equal ranks on either side of a blank line, including timed and untimed ties. Change only the estimate. Check descending rank then ascending time, stable ties, one Undo and no changes in another note.
 - [ ] Tap the grip on a long task, choose priority 8 and 10 minutes, then tap outside. Check that the task moves above lower ranks. The number, outlined time and dots should line up with the first line. Wrapped text should stay clear of all three.
 - [ ] Drag the 10m badge up to 15m. In the panel pick 4h, drag up to 4h 15m, then slide horizontally. Verify the line stays in place and the badge fits a narrow screen.
 - [ ] Tap **Clear both** then **Cancel** and verify both values survive. Repeat with **Done** and verify both are gone after reopening. Check a blank separator and a checked item.
@@ -65,7 +67,7 @@ The live site is [Noter](https://noter.ryankrajniak.com/) with [Now](https://not
 - [ ] Verify text and pictures on desktop, iPhone Safari and the installed web app. Check a camera photo and a screenshot in both directions.
 - [ ] Edit offline, wait for Saved here · Offline, close the app, reopen and unlock offline. Reconnect with the app open. Check for exactly one updated note.
 - [ ] Add different plain paragraphs at the end of an unchanged plain note on both devices. Verify both additions survive reconnect.
-- [ ] Edit the same line differently on both devices while one is offline. Reconnect and choose **Open my copy**. Verify both versions are accessible.
+- [ ] Edit the same line differently on both devices while one is offline. Reconnect, check for a notice on both devices, reload one and check again. Dismiss on one device and choose **Open copy** on the other. Verify both versions are accessible.
 - [ ] On iPhone, type offline with the keyboard open. The header stays still and the final line stays just above the keyboard controls after several Returns. Dismiss the keyboard and scroll to the end. Only the tap buffer should remain above the bottom buttons.
 - [ ] Compare the start of a plain paragraph with the first digit of 1, 10 and 100. Check tap-to-remove and Backspace, including the first typed character after lifting an item.
 - [ ] Check a wide photo at two zoom levels. Tapping a black bar closes it. Dragging or pinching from the same bar keeps it open.
@@ -77,6 +79,7 @@ The live site is [Noter](https://noter.ryankrajniak.com/) with [Now](https://not
 ## Automatic backup verification
 
 - [ ] With a test note and photo, wait for Firebase confirmation and a dated backup in More.
+- [ ] Use **Verify latest backup**. Check that stale and damaged copies do not give a green result. Recheck after an upload and confirm no restore occurred.
 - [ ] Choose **Save encrypted copy**. Open that file in the offline reader and confirm the test text and picture are readable without restoring over live notes.
 - [ ] On a disposable notebook, select a dated copy under More → Backup and cancel. Confirm a restore and verify the text, photos, Trash and pre-restore copy on a second device.
 - [ ] Edit the test note, allow five minutes with the app open and check both versions.

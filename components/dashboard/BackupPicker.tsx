@@ -23,7 +23,7 @@ export default function BackupPicker({
   onRestored: () => void;
   fallback: React.ReactNode;
 }) {
-  const { history, fresh } = useBook();
+  const { history, fresh, sync } = useBook();
   const dialog = useRef<HTMLDialogElement>(null);
   const [chosen, choose] = useState<Version>();
   const [busy, setBusy] = useState(false);
@@ -72,6 +72,20 @@ export default function BackupPicker({
       )}
       {history.versions.length ? (
         <div>
+          {!history.failed && <>
+            <button className="min-h-11 font-semibold underline disabled:opacity-60"
+              disabled={waiting || sync.status !== 'Synced: Firebase'} onClick={history.verify}>
+              {history.verification === 'reading' ? 'Verifying…' : 'Verify latest backup'}
+            </button>
+            {history.verification === 'verified' &&
+              <p role="status" className="pb-2 text-emerald-600 dark:text-emerald-400">✓ Backup verified</p>}
+            {history.verification === 'behind' && <div role="alert">
+              Latest backup differs from Firebase.{' '}
+              <button className="min-h-11 underline" disabled={waiting} onClick={history.retry}>Back up now</button>
+            </div>}
+            {history.verification === 'unavailable' &&
+              <p role="alert">Couldn’t verify this backup. Wait a minute and try again.</p>}
+          </>}
           <p className="text-text-secondary pb-1">Restore from</p>
           <div className="max-h-[40dvh] overflow-auto">
             {history.versions.map((v) => (

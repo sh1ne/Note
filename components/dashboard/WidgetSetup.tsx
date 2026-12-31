@@ -48,6 +48,7 @@ export default function WidgetSetup() {
     <button className={button} disabled={!script} onClick={() => copy(script, 'Script')}>Copy script</button>
     {widget.code && <details>
       <summary className="cursor-pointer py-3">Widget opens Scriptable?</summary>
+      <p>To try skipping Shortcuts, update the Scratch script and set the widget’s Parameter to <strong>fast</strong>. If iOS blocks it, use <strong>shortcut</strong> below.</p>
       <ol className="list-decimal pl-5 space-y-3">
         <li>In Apple Shortcuts, create <strong>Open Noter</strong>. Add <strong>Open URLs</strong> and paste the app link.
           <div><button className="min-h-11 underline" onClick={() => copy(launch, 'App link')}>Copy app link</button></div>

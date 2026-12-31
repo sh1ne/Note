@@ -67,7 +67,7 @@ function Section({
 }) {
   const [open, setOpen] = useState(false);
   return (
-    <details name="settings" className="more-item" onToggle={e => setOpen(e.currentTarget.open)}>
+    <details name="settings" data-section={title} className="more-item" onToggle={e => setOpen(e.currentTarget.open)}>
       <summary>
         <Icon name={title} />
         {title}
@@ -82,7 +82,7 @@ export default function MorePage() {
   const { user } = useAuth();
   const { theme, setTheme } = useTheme();
   const notebookSlug = location.pathname.split('/')[1];
-  const { notebookId, fresh, history, sync } = useBook();
+  const { notebookId, fresh, history, sync, widget } = useBook();
   const [notebooks, setNotebooks] = useState<Notebook[]>([]);
 
   const [showDefaultConfirm, setShowDefaultConfirm] = useState<{
@@ -109,6 +109,25 @@ export default function MorePage() {
     notebookId: notebookId || '',
     defaultTabName: 'More',
   });
+
+  // iOS can resume the installed app in More without forwarding the tap URL.
+  // A paired phone may resume Scratch from the menu or widget setup only.
+  // Never pull the user out of a note, backup, or an unfinished dialog.
+  const resumeScratch = !!widget?.code && widget.available && !widget.busy && !exporting &&
+    !showDeletedNotes && !showDefaultConfirm && !showDeleteNotebookConfirm && !showCreateNotebookDialog && !showRenameDialog;
+  useEffect(() => {
+    if (!resumeScratch || !(navigator as Navigator & { standalone?: boolean }).standalone) return;
+    let left = false;
+    function resume() {
+      if (document.hidden) { left = true; return; }
+      if (!left) return;
+      left = false;
+      if (document.querySelector('dialog[open], .more-item[open]:not([data-section="iPhone widget"])')) return;
+      if (location.pathname === '/' + notebookSlug + '/more') router.replace('/' + notebookSlug + '/scratch');
+    }
+    document.addEventListener('visibilitychange', resume);
+    return () => document.removeEventListener('visibilitychange', resume);
+  }, [resumeScratch, notebookSlug]);
 
   const { navigateToTab } = useTabNavigation({
     notebookId: notebookId || '',
