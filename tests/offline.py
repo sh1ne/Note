@@ -830,6 +830,17 @@ def caret_and_keyboard(page):
     print('PASS blank tap, exact in-text caret, save transitions, keyboard resize and pinned actions')
 
 
+def review_restored_copy(page):
+    # restore_test brought the earlier conflict back. A fresh browser must
+    # acknowledge it before testing normal header geometry or new conflicts.
+    if not os.environ.get('PAGES_TEST_BIN'):
+        return
+    notice=page.get_by_role('alert').filter(has_text='Edited on two devices.')
+    expect(notice.get_by_role('button',name='Open copy',exact=True)).to_be_visible()
+    notice.get_by_role('button',name='Dismiss',exact=True).click()
+    expect(notice).to_have_count(0)
+
+
 def webkit_smoke(pw):
     import time
     browser=pw.webkit.launch()
@@ -843,6 +854,7 @@ def webkit_smoke(pw):
     try:
         sign_in(p)
         synced(p)
+        review_restored_copy(p)
         # Open a saved link in a fresh tab with the existing sign-in. Navigating
         # the live editor away cancels WebKit's open Firestore HTTP requests.
         p=page_for(ctx)
@@ -2003,6 +2015,7 @@ def send_and_merge(pw, setup=False):
     try:
         sign_in(p,signup=setup)
         synced(p)
+        if not setup: review_restored_copy(p)
         sync_proof(p)
         widget_setup(p,'chromium')
         offline_layout(p,'chromium')
@@ -2013,6 +2026,7 @@ def send_and_merge(pw, setup=False):
         line_gestures(p,'chromium')
         sign_in(q)
         synced(q)
+        if not setup: review_restored_copy(q)
         simultaneous_additions(p,q)
         new_lines(p,['Blue ocean','green grass','red bike'])
         expect(q.locator('.tiptap > p')).to_have_count(3)
@@ -2070,6 +2084,7 @@ def send_and_merge(pw, setup=False):
                 mobile=page_for(wk.new_context(viewport={'width':402,'height':874},is_mobile=True,has_touch=True,
                     user_agent='Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1'))
                 sign_in(mobile)
+                if not setup: review_restored_copy(mobile)
                 widget_setup(mobile,'webkit')
                 offline_layout(mobile,'webkit')
                 list_boundaries(mobile,'webkit')
