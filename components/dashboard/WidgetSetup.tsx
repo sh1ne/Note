@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { installedPhone, scratchFirst, setScratchFirst } from '@/lib/navigation';
+import { useAuth } from '@/contexts/AuthContext';
 import { useBook } from './Book';
 
 const launch = 'webapp://noter.ryankrajniak.com/base/now';
@@ -6,6 +8,8 @@ const shortcut = 'shortcuts://run-shortcut?name=Open%20Noter';
 
 export default function WidgetSetup() {
   const { widget, sync } = useBook();
+  const { user } = useAuth();
+  const [startOnScratch, setStartOnScratch] = useState(() => !!user && installedPhone() && scratchFirst(user.uid));
   const [script, setScript] = useState('');
   const [message, setMessage] = useState('');
   const [retry, setRetry] = useState(0);
@@ -32,6 +36,15 @@ export default function WidgetSetup() {
   const button = 'min-h-11 rounded-xl bg-bg-primary px-4 font-semibold disabled:opacity-50';
   return <>
     <p>Anyone who sees your Home Screen can read this Scratch preview.</p>
+    {widget.code && user && installedPhone() && <label className="flex min-h-11 items-center gap-2">
+      <input type="checkbox" checked={startOnScratch} onChange={e => {
+        try {
+          setScratchFirst(user.uid, e.target.checked);
+          setStartOnScratch(e.target.checked);
+        } catch { setMessage('Could not save the setting on this phone.'); }
+      }} />
+      Open Scratch whenever Noter opens on this iPhone
+    </label>}
     {widget.code && <>
       <button className={button} disabled={widget.busy || !widget.available || sync.status !== 'Synced: Firebase'}
         onClick={async () => {
@@ -48,7 +61,6 @@ export default function WidgetSetup() {
     <button className={button} disabled={!script} onClick={() => copy(script, 'Script')}>Copy script</button>
     {widget.code && <details>
       <summary className="cursor-pointer py-3">Widget opens Scriptable?</summary>
-      <p>To try skipping Shortcuts, update the Scratch script and set the widget’s Parameter to <strong>fast</strong>. If iOS blocks it, use <strong>shortcut</strong> below.</p>
       <ol className="list-decimal pl-5 space-y-3">
         <li>In Apple Shortcuts, create <strong>Open Noter</strong>. Add <strong>Open URLs</strong> and paste the app link.
           <div><button className="min-h-11 underline" onClick={() => copy(launch, 'App link')}>Copy app link</button></div>

@@ -26,7 +26,9 @@ export function usePendingSync(fresh: boolean) {
         if (size && navigator.onLine && document.visibilityState === 'visible')
           timer = window.setTimeout(refresh, 3000);
       } catch {
-        if (ticket === version) setFailed(true);
+        if (ticket !== version) return;
+        setFailed(true);
+        if (document.visibilityState === 'visible') timer = window.setTimeout(refresh, 3000);
       }
     };
     const events = [

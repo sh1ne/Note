@@ -3,7 +3,7 @@ import {
   doc,
   getDoc,
   getDocs, getDocsFromServer,
-  setDoc,
+  setDoc, writeBatch,
   updateDoc,
   deleteDoc,
   query,
@@ -11,81 +11,54 @@ import {
   Timestamp,
 } from 'firebase/firestore';
 import { db } from './config';
-import { Notebook, Tab, Note, UserPreferences } from '../types';
+import { builtInTabs, stapleNames, Notebook, Tab, Note, UserPreferences } from '../types';
 import { openNote, sealNote, seal, unseal, type SealedNote } from '../vault';
 
-// Retry helper for Firestore operations
-// NOTE: This is kept separate from lib/utils/retry.ts because Firestore requires special handling:
-// - Only retries on 'unavailable' or 'offline' errors (network issues)
-// - Immediately throws other errors (permissions, validation, etc.) without retrying
-// - Uses simple linear backoff instead of exponential (sufficient for network retries)
-// The general retry utility in lib/utils/retry.ts handles all retryable errors with exponential backoff,
-// which is not appropriate for Firestore operations that should fail fast on non-network errors.
-const retryFirestoreOperation = async <T>(
-  operation: () => Promise<T>,
-  maxRetries = 3,
-  delay = 1000
-): Promise<T> => {
-  let lastError: Error | null = null;
-  
-  for (let i = 0; i < maxRetries; i++) {
+async function retryFirestoreOperation<T>(operation: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
     try {
-      // Don't call enableNetwork here - it's handled in config.ts to prevent duplicate calls
       return await operation();
-    } catch (error: any) {
-      lastError = error;
-      // If it's an offline error, wait and retry
-      if (error?.code === 'unavailable' || error?.message?.includes('offline')) {
-        if (i < maxRetries - 1) {
-          await new Promise(resolve => setTimeout(resolve, delay * (i + 1)));
-          continue;
-        }
-      }
-      // For other errors, throw immediately
-      throw error;
+    } catch (err) {
+      const error = err as { code?: string; message?: string };
+      if (attempt >= 3 || (error?.code !== 'unavailable' && !error?.message?.includes('offline'))) throw err;
+      await new Promise(resolve => setTimeout(resolve, 1000 * attempt));
     }
   }
-  
-  throw lastError || new Error('Operation failed after retries');
-};
+}
 
-// Notebooks
-export const createNotebook = async (notebook: Omit<Notebook, 'id' | 'slug'> & { name: string; userId: string }) => {
-  if (typeof window === 'undefined') {
-    throw new Error('Firestore can only be used in browser');
-  }
-  
-  // Opaque paths keep names out of browser history and hosting logs.
-  const uniqueSlug = notebook.isDefault ? 'my-notebook' : 'book-' + crypto.randomUUID();
-  const notebookRef = doc(collection(db, 'noterBooks'));
-  const notebookData = {
-    ...notebook,
-    slug: uniqueSlug,
-    id: notebookRef.id,
-    createdAt: Timestamp.now(),
-    updatedAt: Timestamp.now(),
+export async function createNotebook(userId: string, name: string, isDefault = false) {
+  const ref = doc(collection(db, 'noterBooks'));
+  const now = new Date();
+  const book: Notebook = {
+    userId, name, isDefault, id: ref.id,
+    slug: isDefault ? 'my-notebook' : 'book-' + crypto.randomUUID(),
+    createdAt: now, updatedAt: now,
   };
-  await setDoc(notebookRef, {...notebookData,name:seal('book:'+notebookRef.id,notebook.name)});
-  
-  // Cache the new notebook
-  const newNotebook: Notebook = {
-    id: notebookRef.id,
-    ...notebook,
-    slug: uniqueSlug,
-    createdAt: notebookData.createdAt.toDate(),
-    updatedAt: notebookData.updatedAt.toDate(),
-  } as Notebook;
-  
+  const batch = writeBatch(db);
+  for (const [index, { name: label, icon }] of builtInTabs.entries()) {
+    const tab = doc(collection(db, 'noterTabs'));
+    batch.set(tab, {
+      id: tab.id, notebookId: ref.id, name: label, icon, order: index + 1,
+      isLocked: true, isStaple: true, createdAt: now,
+    });
+    if (!stapleNames.includes(label)) continue;
+    const note = doc(collection(db, 'noterNotes'));
+    batch.set(note, sealNote({
+      id: note.id, notebookId: ref.id, userId, tabId: 'staple', title: label,
+      content: '', contentPlain: '', images: [], createdAt: now, updatedAt: now,
+      isArchived: false, deletedAt: null,
+    }));
+  }
+  if (isDefault) batch.set(doc(db, 'noterPrefs', userId), { currentNotebookId: ref.id }, { merge: true });
+  // The rules check the existing parent. Commit all its children together.
+  await setDoc(ref, { ...book, name: seal('book:' + ref.id, name) });
+  await batch.commit();
   try {
     const { saveNotebookLocally } = await import('../utils/localStorage');
-    await saveNotebookLocally(newNotebook);
-  } catch (cacheError) {
-    console.error('Error caching new notebook:', cacheError);
-    // Don't fail the operation if caching fails
-  }
-  
-  return notebookRef.id;
-};
+    await saveNotebookLocally(book);
+  } catch { /* The server copy can refill the cache. */ }
+  return book;
+}
 
 export const getNotebooks = async (userId: string): Promise<Notebook[]> => {
   const isOffline = typeof window !== 'undefined' && !navigator.onLine;
@@ -322,17 +295,6 @@ export const deleteNotebook = async (notebookId: string, userId?: string) => {
 };
 
 // Tabs
-export const createTab = async (tab: Omit<Tab, 'id'>) => {
-  const tabRef = doc(collection(db, 'noterTabs'));
-  const tabData = {
-    ...tab,
-    id: tabRef.id,
-    createdAt: Timestamp.now(),
-  };
-  await setDoc(tabRef, tabData);
-  return tabRef.id;
-};
-
 export const getTabs = async (notebookId: string): Promise<Tab[]> => {
   const q = query(
     collection(db, 'noterTabs'),
@@ -347,29 +309,6 @@ export const getTabs = async (notebookId: string): Promise<Tab[]> => {
   
   // Sort by order client-side to avoid needing an index
   return tabs.sort((a, b) => a.order - b.order);
-};
-
-export const updateTab = async (tabId: string, updates: Partial<Tab>) => {
-  const tabRef = doc(db, 'noterTabs', tabId);
-  await updateDoc(tabRef, updates);
-};
-
-export const deleteTab = async (tabId: string) => {
-  await deleteDoc(doc(db, 'noterTabs', tabId));
-};
-
-// Notes
-export const createNote = async (note: Omit<Note, 'id'>) => {
-  const noteRef = doc(collection(db, 'noterNotes'));
-  const noteData = {
-    ...note,
-    id: noteRef.id,
-    createdAt: Timestamp.now(),
-    updatedAt: Timestamp.now(),
-    deletedAt: null,
-  };
-  await setDoc(noteRef, sealNote({...noteData,createdAt:noteData.createdAt.toDate(),updatedAt:noteData.updatedAt.toDate()}));
-  return noteRef.id;
 };
 
 export function readNote(snapshot: QueryDocumentSnapshot): Note {
@@ -395,71 +334,6 @@ export async function getNotes(notebookId: string, tabId: string | undefined, us
   }
   return notes.filter(n => !tabId || n.tabId === tabId).sort((a,b) => b.updatedAt.getTime() - a.updatedAt.getTime());
 }
-
-/**
- * Delete ALL notes for a user (use with caution!)
- */
-export const deleteAllNotesForUser = async (userId: string): Promise<number> => {
-  const notesRef = collection(db, 'noterNotes');
-  const q = query(notesRef, where('userId', '==', userId));
-  const snapshot = await getDocs(q);
-  
-  let deletedCount = 0;
-  for (const noteDoc of snapshot.docs) {
-    try {
-      await deleteDoc(doc(db, 'noterNotes', noteDoc.id));
-      deletedCount++;
-    } catch (error) {
-      throw error;
-    }
-  }
-  
-  return deletedCount;
-};
-
-/**
- * Delete ALL tabs for a notebook (use with caution!)
- * This will delete all tabs except staple tabs (Scratch, Now, etc.)
- */
-export const deleteAllTabsForNotebook = async (notebookId: string, keepStapleTabs: boolean = true): Promise<number> => {
-  const tabsRef = collection(db, 'noterTabs');
-  const q = query(tabsRef, where('notebookId', '==', notebookId));
-  const snapshot = await getDocs(q);
-  
-  let deletedCount = 0;
-  for (const tabDoc of snapshot.docs) {
-    const tabData = tabDoc.data();
-    // Skip staple tabs if keepStapleTabs is true
-    if (keepStapleTabs && tabData.isStaple) {
-      continue;
-    }
-    
-    try {
-      await deleteDoc(doc(db, 'noterTabs', tabDoc.id));
-      deletedCount++;
-    } catch (error) {
-      throw error;
-    }
-  }
-  
-  return deletedCount;
-};
-
-/**
- * Delete ALL tabs for a user across all notebooks (use with caution!)
- */
-export const deleteAllTabsForUser = async (userId: string, keepStapleTabs: boolean = true): Promise<number> => {
-  // Get all notebooks for user
-  const notebooks = await getNotebooks(userId);
-  let totalDeleted = 0;
-  
-  for (const notebook of notebooks) {
-    const deleted = await deleteAllTabsForNotebook(notebook.id, keepStapleTabs);
-    totalDeleted += deleted;
-  }
-  
-  return totalDeleted;
-};
 
 export const getDeletedNotes = async (
   notebookId: string,

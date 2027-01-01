@@ -2,7 +2,7 @@
 
 import { useEffect } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
-import { useRoute, navigate } from '@/lib/navigation';
+import { useRoute, navigate, useScratchLaunch } from '@/lib/navigation';
 import Book from '@/components/dashboard/Book';
 import Start from '@/components/dashboard/Start';
 import Notebook from '@/components/dashboard/Notebook';
@@ -14,6 +14,7 @@ import LoadingSpinner from '@/components/common/LoadingSpinner';
 export default function Home() {
   const { user, loading } = useAuth();
   const route = useRoute();
+  useScratchLaunch(user?.uid);
   useEffect(() => {
     if (!loading && !user && navigator.onLine) {
       const target = location.pathname + location.search;
@@ -24,6 +25,7 @@ export default function Home() {
   if (!user) return <p className="p-6">Connect to the internet and sign in to open your notes.</p>;
   const [book, note] = route.pathname.split('/').filter(Boolean);
   const key = user.uid + ':' + route.pathname;
+  if (route.pathname === '/base/scratch') return <Start key={key} />;
   if (route.pathname === '/base/now') return <Start key={key} startNow />;
   if (!book || book === 'notebook') return <Start key={key} />;
   return <Book key={user.uid + ':' + book} slug={book} uid={user.uid}>

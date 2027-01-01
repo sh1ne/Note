@@ -39,6 +39,8 @@ The test harness serves a temporary copy of the export, enabling loopback connec
 
 The Pages run includes [widget.mjs](widget.mjs), which runs the generated clipboard script with simulated Scriptable APIs, and [backup.mjs](backup.mjs), which checks viewer permissions, stale writes and revocation alongside archive rotation. Browser tests verify an active note and a picture directly against the Firestore emulator, pair the widget, independently decrypt styled and numbered text, exercise manual refresh and verify that turning it off blocks reads. They also cover the offline header, a simulated keyboard overlay, list marker widths, offline additions and opening a conflict copy. Use a physical iPhone to check Home Screen rendering and iOS refresh timing.
 
+The two-device tests force a failed local write and verify the retried text in another browser. With WebKit and Pages enabled, the suite simulates standalone iOS, including paired resume, a fresh shortcut launch, opt-out and revocation. A physical iPhone is still needed to check the handoff between Scriptable, Shortcuts and the installed app.
+
 ## Public hosting check
 
 Run `python3 tests/hosting.py` from the production checkout with curl on your path. This read-only check requests the public site at `noter.ryankrajniak.com`. It checks response policies, login and signup routing, the shortcut, icons, service worker and recovery reader. It uses no credentials and makes no Firebase requests. Run the emulator suite separately to test signed-in behavior.

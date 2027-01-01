@@ -3,19 +3,11 @@
 import { useAuth } from '@/contexts/AuthContext';
 import { useEffect, useState } from 'react';
 import { navigate as router } from '@/lib/navigation';
-import { getNotebooks, createNotebook, createTab, createNote } from '@/lib/firebase/firestore';
-import { getUserPreferences, updateUserPreferences } from '@/lib/firebase/firestore';
+import { getNotebooks, createNotebook, getUserPreferences } from '@/lib/firebase/firestore';
 import LoadingSpinner from '@/components/common/LoadingSpinner';
 import ErrorMessage from '@/components/common/ErrorMessage';
 import { getAllNotebooksLocally } from '@/lib/utils/localStorage';
 import { unlocked } from '@/lib/vault';
-
-const STAPLE_NOTES = [
-  { name: 'Scratch', icon: '✏️', order: 1 },
-  { name: 'Now', icon: '⏰', order: 2 },
-  { name: 'Short-Term', icon: '📅', order: 3 },
-  { name: 'Long-term', icon: '📆', order: 4 },
-];
 
 export default function NotebookPage({ startNow = false }: { startNow?: boolean }) {
   const { user } = useAuth();
@@ -68,7 +60,7 @@ export default function NotebookPage({ startNow = false }: { startNow?: boolean 
       if (book) return open(book.slug);
       if ((await cached).length)
         throw Error('Could not verify your existing notebook. Keep this device’s data and retry.');
-      if (live && unlocked(owner)) await createDefaultNotebook(open);
+      if (live && unlocked(owner)) open((await createNotebook(owner, 'My Notebook', true)).slug);
     }
     void start(uid).catch(() => {
       if (live) setError('Could not open your notebook. Check your connection and retry.');
@@ -77,88 +69,6 @@ export default function NotebookPage({ startNow = false }: { startNow?: boolean 
       live = false;
     };
   }, [uid, startNow, attempt]);
-
-  const createDefaultNotebook = async (open: (slug: string) => void) => {
-    if (!user) return;
-
-    try {
-      setError('');
-      // Create default notebook
-      const notebookId = await createNotebook({
-        userId: user.uid,
-        name: 'My Notebook',
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        isDefault: true,
-      });
-
-      // Create the 4 staple notes (Scratch, Now, Short-Term, Long-term)
-      for (const staple of STAPLE_NOTES) {
-        await createNote({
-          userId: user.uid,
-          notebookId,
-          tabId: 'staple', // Special tabId for staple notes
-          title: staple.name,
-          content: '',
-          contentPlain: '',
-          images: [],
-          createdAt: new Date(),
-          updatedAt: new Date(),
-          isArchived: false,
-          deletedAt: null,
-        });
-
-        // Create a "tab" entry for navigation (but it's really a note)
-        await createTab({
-          notebookId,
-          name: staple.name,
-          icon: staple.icon,
-          order: staple.order,
-          isLocked: true,
-          isStaple: true,
-          createdAt: new Date(),
-        });
-      }
-
-      // Create "All Notes" and "More" tabs
-      await createTab({
-        notebookId,
-        name: 'All Notes',
-        icon: '📋',
-        order: 5,
-        isLocked: true,
-        isStaple: true,
-        createdAt: new Date(),
-      });
-
-      await createTab({
-        notebookId,
-        name: 'More',
-        icon: '⋯',
-        order: 6,
-        isLocked: true,
-        isStaple: true,
-        createdAt: new Date(),
-      });
-
-      // Save current notebook preference
-      await updateUserPreferences(user.uid, { currentNotebookId: notebookId });
-
-      // Get notebook to get its slug for redirect
-      const notebooks = await getNotebooks(user.uid);
-      const newNotebook = notebooks.find((nb) => nb.id === notebookId);
-      if (newNotebook) {
-        open(newNotebook.slug);
-      } else {
-        // Fallback to ID if slug not found (shouldn't happen)
-        router.replace(`/notebook/${notebookId}`);
-      }
-    } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : 'Failed to create notebook';
-      console.error('Error creating default notebook:', err);
-      setError(errorMessage);
-    }
-  };
 
   if (error) {
     return (

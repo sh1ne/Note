@@ -255,7 +255,8 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
     status === 'Synced' && fresh && sameVersion(note, server?.get(note.id)) ? sync.status : 'Checking';
 
   return (
-    <div className="editor-shell bg-bg-primary text-text-primary" inert={sending} aria-busy={sending}>
+    <div className="editor-shell bg-bg-primary text-text-primary" inert={sending} aria-busy={sending}
+      data-keep-open={status === 'Saving' || status === 'Not saved' || isEditingTitle || sending || !!uploads || undefined}>
       {status === 'Not saved' && (
         <div role="alert" className="p-3 bg-red-900 text-white">
           Unable to save. Keep this tab open and copy your text.

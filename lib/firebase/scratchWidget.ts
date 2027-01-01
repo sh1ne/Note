@@ -1,3 +1,4 @@
+import { rememberWidgetBook } from '../navigation';
 import { useEffect, useRef, useState } from 'react';
 import { gcm } from '@noble/ciphers/aes.js';
 import type { Note } from '../types';
@@ -41,10 +42,15 @@ export function useScratchWidget(uid: string, slug: string, synced: boolean, ser
   const [failed, setFailed] = useState(false);
   const [attempt, retry] = useState(0);
   const ready = !!server;
-  const lastWrite = useRef(0);
+  const lastWrite = useRef(-Infinity);
   const action = useRef<AbortController | null>(null);
   const note = server && (active ? server.get(active.note) :
     [...server.values()].find(n => n.tabId === 'staple' && n.title === 'Scratch'));
+
+  useEffect(() => {
+    if (active === null) rememberWidgetBook(uid, null);
+    else if (active && note?.title === 'Scratch' && note.tabId === 'staple') rememberWidgetBook(uid, slug);
+  }, [uid, slug, active, note?.title, note?.tabId]);
 
   useEffect(() => {
     const refresh = () => retry(n => n + 1);
@@ -90,13 +96,13 @@ export function useScratchWidget(uid: string, slug: string, synced: boolean, ser
       try {
         const { revision } = await publish(uid, active, note, slug, signal);
         if (signal.aborted) return;
-        lastWrite.current = Date.now();
+        lastWrite.current = performance.now();
         setActive({ ...active, revision });
         setFailed(false);
       } catch {
         if (!signal.aborted) {
           setFailed(true);
-          lastWrite.current = Date.now();
+          lastWrite.current = performance.now();
           retry(n => n + 1);
         }
       }
@@ -104,9 +110,9 @@ export function useScratchWidget(uid: string, slug: string, synced: boolean, ser
     // Only publish changed, confirmed versions. Leaving Noter for the
     // Home Screen gets priority over the normal typing debounce.
     const flush = () => {
-      if (document.hidden && Date.now() - lastWrite.current > 1100) void send();
+      if (document.hidden && performance.now() - lastWrite.current > 1100) void send();
     };
-    const timer = window.setTimeout(send, Math.max(1200, lastWrite.current + 15000 - Date.now()));
+    const timer = window.setTimeout(send, Math.max(1200, lastWrite.current + 15000 - performance.now()));
     document.addEventListener('visibilitychange', flush);
     flush();
     return () => {
@@ -125,7 +131,7 @@ export function useScratchWidget(uid: string, slug: string, synced: boolean, ser
     setBusy(true);
     try {
       const { revision } = await publish(uid, active, note, slug, controller.signal);
-      lastWrite.current = Date.now();
+      lastWrite.current = performance.now();
       setActive({ ...active, revision });
       setFailed(false);
       return true;

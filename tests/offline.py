@@ -875,6 +875,17 @@ def webkit_smoke(pw):
         try:
             other = page_for(desktop.new_context())
             sign_in(other)
+            if os.environ.get('PAGES_TEST_BIN'):
+                installed = browser.new_context(viewport={'width':402,'height':874}, is_mobile=True, has_touch=True)
+                installed.add_init_script('Object.defineProperty(navigator,"standalone",{value:true})')
+                try:
+                    app = page_for(installed)
+                    sign_in(app)
+                    synced(app)
+                    review_restored_copy(app)
+                    paired_launch(app, other)
+                finally:
+                    installed.close()
             tab(other, 'Now')
             expect(other.locator('h1')).to_have_text('Now')
             # Preserve the earlier text and pictures. Ctrl+A is not Select All on iOS.
@@ -1232,6 +1243,95 @@ def sync_proof(p):
     expect(area).to_have_text(marker)
     synced(p)
     print('PASS another tab finishing the upload clears the stale draft after server comparison')
+
+
+def resume_app(page):
+    page.evaluate("""() => {
+      Object.defineProperty(document,'hidden',{configurable:true,value:true});
+      document.dispatchEvent(new Event('visibilitychange'));
+      delete document.hidden;
+      document.dispatchEvent(new Event('visibilitychange'));
+    }""")
+
+
+def retry_local_write(p, q):
+    new_lines(p, ['Original'])
+    expect(q.locator('.tiptap')).to_have_text('Original')
+    p.evaluate("""() => {
+      const original = IDBDatabase.prototype.transaction;
+      IDBDatabase.prototype.transaction = function(names, mode, ...opts) {
+        if (mode === 'readwrite' && Array.isArray(names) &&
+            names.includes('syncQueue') && names.includes('notes')) {
+          IDBDatabase.prototype.transaction = original;
+          throw new DOMException('Simulated local write failure', 'QuotaExceededError');
+        }
+        return original.call(this, names, mode, ...opts);
+      };
+    }""")
+    p.get_by_title('Select All', exact=True).tap()
+    p.keyboard.insert_text('Keep the retried text')
+    expect(p.get_by_role('status').first).to_have_text('Not saved')
+    resume_app(p)
+    expect(p.locator('.tiptap')).to_have_text('Keep the retried text')
+    p.get_by_role('button', name='Retry', exact=True).click()
+    expect(q.locator('.tiptap')).to_have_text('Keep the retried text')
+    synced(p)
+    expect(p.locator('.tiptap')).to_have_text('Keep the retried text')
+    print('PASS local write failure, resume, retry and second-device confirmation')
+
+
+def paired_launch(p, q):
+    def panel():
+        tab(p, 'More')
+        p.locator('summary').filter(has_text='iPhone widget').tap()
+
+    def title(text):
+        expect(p.locator('h1')).to_have_text(text)
+
+    panel()
+    p.get_by_role('button', name='Enable preview', exact=True).tap()
+    preference = p.get_by_role('checkbox', name='Open Scratch')
+    expect(preference).to_be_checked()
+    p.wait_for_function("() => Object.keys(localStorage).some(k=>k.startsWith('noter:widget-book:'))")
+    resume_app(p)
+    title('Scratch')
+    tab(q, 'Long')
+    tab(p, 'Long')
+    title('Long-term')
+    retry_local_write(p, q)
+    resume_app(p)
+    title('Scratch')
+    resume_app(q)
+    expect(q.locator('h1')).to_have_text('Long-term')
+    tab(p, 'Long')
+    expect(p.locator('.tiptap')).to_have_text('Keep the retried text')
+    # Open a fresh tab to avoid cancelling WebKit's active Firestore listener.
+    p = page_for(p.context)
+    p.goto(URL + '/base/now')
+    unlock(p)
+    title('Scratch')
+    synced(p)
+    tab(p, 'More')
+    p.locator('summary').filter(has_text='Backup').tap()
+    resume_app(p)
+    title('Scratch')
+    panel()
+    preference = p.get_by_role('checkbox', name='Open Scratch')
+    preference.uncheck()
+    tab(p, 'Long')
+    title('Long-term')
+    resume_app(p)
+    title('Long-term')
+    panel()
+    preference.check()
+    p.get_by_role('button', name='Turn off', exact=True).tap()
+    expect(p.get_by_role('button', name='Enable preview', exact=True)).to_be_enabled()
+    p.wait_for_function("() => !Object.keys(localStorage).some(k=>k.startsWith('noter:widget-book:'))")
+    tab(p, 'Long')
+    title('Long-term')
+    resume_app(p)
+    title('Long-term')
+    print('PASS paired cold and warm launches, desktop, opt out and widget revocation')
 
 
 def widget_setup(p, browser):
@@ -2028,6 +2128,7 @@ def send_and_merge(pw, setup=False):
         synced(q)
         if not setup: review_restored_copy(q)
         simultaneous_additions(p,q)
+        retry_local_write(p, q)
         new_lines(p,['Blue ocean','green grass','red bike'])
         expect(q.locator('.tiptap > p')).to_have_count(3)
         phone.set_offline(True)

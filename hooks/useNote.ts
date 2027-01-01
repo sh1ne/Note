@@ -16,6 +16,9 @@ export function useNote(initial: Note, fresh: boolean) {
   const [note, setNote] = useState(initial);
   const [status, setStatus] = useState<Status>('Checking');
   const current = useRef(initial);
+  // The visible text can be newer than the last successful local write.
+  // A retry must merge against the saved version, never the failed edit.
+  const persisted = useRef(initial);
   const editor = useRef<Editor | null>(null);
   const writing = useRef(false);
   const failed = useRef(false);
@@ -31,7 +34,7 @@ export function useNote(initial: Note, fresh: boolean) {
       if (!active || current.current !== before || writing.current || failed.current) return;
       if (pending) { setStatus('Pending'); return; }
       if ((incoming.revision || 0) < (before.revision || 0)) return;
-      if (!matches(before, incoming) && before.content !== incoming.content) {
+      if (before.content !== incoming.content) {
         // A complete remote replacement starts a fresh editing history.
         // Undo must never reinsert old text into another device's newer version.
         const instance = editor.current;
@@ -41,7 +44,7 @@ export function useNote(initial: Note, fresh: boolean) {
           instance.chain().setMeta('addToHistory', false).setContent(incoming.content, false).run();
         }
       }
-      current.current = incoming;
+      persisted.current = current.current = incoming;
       setNote(incoming);
       setStatus(verified ? 'Synced' : navigator.onLine ? 'Checking' : 'Pending');
     };
@@ -95,7 +98,7 @@ export function useNote(initial: Note, fresh: boolean) {
             confirmed.notebookId !== note.notebookId || !matches(confirmed, note) ||
             (confirmed.revision || 0) < (note.revision || 0) ||
             await isPending(note.id) || !stillCurrent()) return;
-        current.current = confirmed;
+        persisted.current = current.current = confirmed;
         setNote(confirmed);
         setStatus('Synced');
       } catch {
@@ -118,7 +121,8 @@ export function useNote(initial: Note, fresh: boolean) {
     writing.current = true;
     setNote(next);
     setStatus('Saving');
-    const request = writeDraft(next, before).then(() => {
+    const request = writeDraft(next, persisted.current).then(() => {
+      persisted.current = next;
       if (current.current === next) {
         writing.current = failed.current = false;
         setStatus('Pending');

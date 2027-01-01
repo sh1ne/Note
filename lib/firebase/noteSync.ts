@@ -99,7 +99,8 @@ async function drain(uid: string) {
         continue;
       }
       if (!unlocked(uid) || auth.currentUser?.uid !== uid) break;
-      localStorage.setItem('lastSyncTime:' + uid, String(Date.now()));
+      // A browser storage quota must not suppress the confirmed receipt.
+      try { localStorage.setItem('lastSyncTime:' + uid, String(Date.now())); } catch { /* other tabs also check Firebase */ }
       window.dispatchEvent(
         new CustomEvent('note-synced', { detail: { noteId: saved.id, saved, copy: ack.copy } }),
       );

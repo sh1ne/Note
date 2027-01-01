@@ -1,5 +1,10 @@
 export const stapleNames = ['Scratch', 'Now', 'Short-Term', 'Long-term'];
 
+export const builtInTabs = [...stapleNames, 'All Notes', 'More'].map((name, index) => ({
+  name,
+  icon: ['✏️', '⏰', '📅', '📆', '📋', '⋯'][index],
+}));
+
 export interface User {
   id: string;
   email: string;

@@ -1,6 +1,5 @@
 import { useMemo } from 'react';
-import type { Tab } from '@/lib/types';
-import { stapleNames } from '@/lib/utils/noteHelpers';
+import { builtInTabs, type Tab } from '@/lib/types';
 
 // These destinations are fixed routes. Their identity must stay the same
 // across reconnects, notebook changes and duplicate or missing server tabs.
@@ -13,7 +12,7 @@ export function useTabs({
 }) {
   const tabs = useMemo<Tab[]>(
     () =>
-      [...stapleNames, 'All Notes', 'More'].map((name, order) => ({
+      builtInTabs.map(({ name, icon }, order) => ({
         notebookId,
         name,
         id: 'route:' + name,
@@ -21,7 +20,7 @@ export function useTabs({
         isStaple: true,
         order,
         createdAt: new Date(0),
-        icon: ['✏️', '⏰', '📅', '📆', '📋', '⋯'][order],
+        icon,
       })),
     [notebookId],
   );
