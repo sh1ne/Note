@@ -91,6 +91,9 @@ for (let i = 0; i < 100; i++) {
 }
 const versions = await (await call()).json();
 assert(versions.length <= 20);
+assert.equal(versions[0].bytes, Buffer.byteLength(JSON.stringify(fixture)));
+assert.equal((await call('', {...fixture, box: 'a'.repeat(24 * 1024 * 1024)}, 110)).status, 413);
+console.log('PASS measured archive size and rejected over-limit upload without rotation');
 assert.equal(new Set(versions.map((v) => v.at.slice(0, 10))).size, 14);
 assert.deepEqual(
   versions.slice(0, 6).map((v) => Number(v.revision)),

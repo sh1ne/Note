@@ -20,7 +20,8 @@ export default function NotebookPage({ startNow = false }: { startNow?: boolean 
     return () => clearTimeout(delay);
   }, [attempt]);
   useEffect(() => {
-    if (!uid) return;
+    // The paired iPhone shortcut may already have routed straight to Scratch in layout.
+    if (!uid || (startNow && location.pathname !== '/base/now')) return;
     let live = true;
     const open = (slug: string) => {
       if (live && unlocked(uid)) router.replace('/' + slug + (startNow ? '/now' : '/scratch'));

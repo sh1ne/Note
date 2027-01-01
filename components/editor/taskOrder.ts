@@ -5,49 +5,66 @@ export const taskLists = new Set(['bulletList', 'orderedList', 'taskList']);
 
 type Row = { node: Node; list?: Node; priority: number; minutes: number };
 
-// A plan change is an explicit command on this document. Never sort during
-// typing, remote loads or undo. Preserve list item state and all rich marks.
+// Only a standalone label starts a section. Formatting a word inside a task,
+// bold list items and tasks with an explicit plan must not split the list.
+function title({node, list, priority, minutes}: Row) {
+  if (node.type.name === 'heading') return true;
+  if (list || priority || minutes || node.type.name !== 'paragraph') return false;
+  const text = node.textContent.trim();
+  if (!text || node.content.content.some(child => !child.isText)) return false;
+  return /[:：]$/.test(text) || node.content.content.every(child =>
+    !child.textContent.trim() || child.marks.some(mark => ['bold', 'underline'].includes(mark.type.name)));
+}
+
+// Sorting is triggered only by editing a plan. Never re-sort other sections,
+// even if the user has manually reordered them since their last plan change.
 export function taskOrder(doc: Node, pos: number, updated: Node) {
-  const other: Row[] = [];
-  const wrappers: (Node | undefined)[] = [];
-  const ranked: Row[] = [];
-  const slots = new Set<number>();
-  // All adjacent task formats share a run. Using the list boundaries here
-  // would make a second sort shift tasks again after a list was split.
-  let slot = 0;
+  const ordered: Row[] = [];
+  let target = -1;
   function add(original: Node, at: number, list?: Node) {
+    if (at === pos) target = ordered.length;
     const node = at === pos ? updated : original;
-    const row = { node, list, ...details(node) };
-    wrappers.push(list);
-    const text = list ? node.firstChild : node;
+    ordered.push({ node, list, ...details(node) });
+  }
+  doc.forEach((block, at) => {
+    if (taskLists.has(block.type.name)) {
+      block.forEach((item, offset) => add(item, at + 1 + offset, block));
+    } else add(block, at);
+  });
+  if (target < 0) throw Error('Invalid task position');
+  let start = target, end = target;
+  if (!title(ordered[target])) {
+    while (start > 0 && !title(ordered[start - 1])) start--;
+    while (end < ordered.length && !title(ordered[end])) end++;
+  }
+
+  // Preserve blank lines and photos. Each run contributes its first N slots
+  // for N ranked tasks, as before, but ranks never cross a title.
+  const ranked: Row[] = [], other: Row[] = [];
+  const slots = new Set<number>();
+  let slot = start;
+  for (let i = start; i < end; i++) {
+    const row = ordered[i];
+    const text = row.list ? row.node.firstChild : row.node;
     const task = text?.type.name === 'paragraph' && text.textContent.trim() &&
       !text.content.content.some(child => child.type.name === 'image');
     if (!task) {
-      // Leave photos, section breaks and other non-task blocks in place.
       other.push(row);
-      slot = wrappers.length;
+      slot = i + 1;
     } else if (row.priority) {
       ranked.push(row);
       slots.add(slot++);
     } else other.push(row);
   }
-  doc.forEach((block, at) => {
-    if (!taskLists.has(block.type.name)) {
-      add(block, at);
-    } else {
-      block.forEach((item, offset) => add(item, at + 1 + offset, block));
-    }
-  });
-  // A stable sort makes identical ranks and times respect manual ordering.
   ranked.sort((a, b) => b.priority - a.priority ||
     (a.minutes || Number.MAX_SAFE_INTEGER) - (b.minutes || Number.MAX_SAFE_INTEGER));
 
   let rank = 0, plain = 0;
-  const ordered = wrappers.map((wrapper, i) => {
+  for (let i = start; i < end; i++) {
+    const wrapper = ordered[i].list;
     const row = slots.has(i) ? ranked[rank++] : other[plain++];
-    // Keep the destination list's numbering when both lists have the same type.
-    return wrapper && row.list?.type === wrapper.type ? { ...row, list: wrapper } : row;
-  });
+    ordered[i] = wrapper && row.list?.type === wrapper.type ? { ...row, list: wrapper } : row;
+  }
   const blocks: Node[] = [];
   const numbering = new Map<Node, number>();
   let landing = -1, offset = 0;

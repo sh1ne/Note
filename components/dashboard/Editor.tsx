@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useState, useRef, useMemo } from 'react';
 import { navigate as router } from '@/lib/navigation';
 import { useAuth } from '@/contexts/AuthContext';
 import SyncStatus from '@/components/common/SyncStatus';
@@ -16,6 +16,7 @@ import BottomNav from '@/components/layout/BottomNav';
 import LoadingSpinner from '@/components/common/LoadingSpinner';
 import Toast from '@/components/common/Toast';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
+import { notePressure } from '@/lib/vault';
 import { useNote } from '@/hooks/useNote';
 import { sameVersion } from '@/lib/utils/localStorage';
 import { useTabs } from '@/hooks/useTabs';
@@ -70,6 +71,7 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
   const { user } = useAuth();
   const { notebookId, notes, fresh, moveToTrash, server, sync } = useBook();
   const { note, status, setEditor, saveNote, handleContentChange, handleTitleChange, retry } = useNote(initialNote, fresh);
+  const pressure = useMemo(() => notePressure(note), [note]);
   const content = note.content;
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [titleValue, setTitleValue] = useState(note.title);
@@ -257,7 +259,11 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
   return (
     <div className="editor-shell bg-bg-primary text-text-primary" inert={sending} aria-busy={sending}
       data-keep-open={status === 'Saving' || status === 'Not saved' || isEditingTitle || sending || !!uploads || undefined}>
-      {status === 'Not saved' && (
+      {pressure >= 80 && <div role="alert" className="shrink-0 bg-amber-100 text-amber-950 px-3 py-1 text-center text-sm font-semibold">
+        {pressure > 100 ? 'Note too large to save. Keep this open. Copy the extra text before shortening it.' :
+          `Note ${pressure}% full. Continue in a new note soon.`}
+      </div>}
+      {status === 'Not saved' && pressure <= 100 && (
         <div role="alert" className="p-3 bg-red-900 text-white">
           Unable to save. Keep this tab open and copy your text.
           <button className="underline ml-3" onClick={retry}>Retry</button>

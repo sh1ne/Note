@@ -49,7 +49,7 @@ async function owner(request) {
 }
 
 async function digest(raw) {
-  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(raw));
+  const bytes = await crypto.subtle.digest('SHA-256', typeof raw === 'string' ? new TextEncoder().encode(raw) : raw);
   return Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
@@ -126,7 +126,9 @@ async function handle(request, store) {
     return reply(400);
   if (versions[0]?.revision === revision) return reply(200, versions[0]);
   const raw = JSON.stringify({ format: 'noter-1', uid: user.uid, header: user.header, box: data.box });
-  const metadata = { at: new Date().toISOString(), revision, sha: await digest(raw) };
+  const payload = new TextEncoder().encode(raw);
+  if (payload.length > maxBytes) return reply(413);
+  const metadata = { at: new Date().toISOString(), revision, bytes: payload.length, sha: await digest(payload) };
   const id = crypto.randomUUID();
   await store.put(prefix + id, raw, { metadata });
   const saved = { ...metadata, id };

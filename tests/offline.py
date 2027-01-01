@@ -910,15 +910,19 @@ def webkit_smoke(pw):
             for page in (p, other):
                 expect(page.locator('.tiptap')).to_have_text(original)
                 photos(page, 4)
-            p.locator('.tiptap').tap(position={'x': 6, 'y': 8})
+            # Anchor the insertion before the first glyph. A coordinate tap
+            # can land inside the fixture when fonts differ across engines.
+            p.locator('.tiptap').evaluate('el=>{el.focus(); getSelection().collapse(el.querySelector("p"),0)}')
             p.keyboard.type('WebKit to desktop')
             expect(other.locator('.tiptap')).to_contain_text('WebKit to desktop')
             synced(p)
             other.locator('.tiptap').focus()
             other.keyboard.press('Control+End')
             other.keyboard.type('Desktop to WebKit')
-            expect(p.locator('.tiptap')).to_contain_text('Desktop to WebKit')
+            expect(other.locator('.tiptap')).to_contain_text('Desktop to WebKit')
             synced(other)
+            expect(p.locator('.tiptap')).to_contain_text('Desktop to WebKit')
+            synced(p)
             for page in (p, other):
                 expect(page.locator('.tiptap')).to_contain_text(original)
                 expect(page.locator('.tiptap')).to_contain_text('WebKit to desktop')
@@ -1762,7 +1766,61 @@ def edit_steps(p, browser):
         print('PASS previously stranded paragraph can be unindented without removing the previous number')
 
 
+def titled_sections(p,browser):
+    area=p.locator('.tiptap')
+    labels=area.locator('p')
+    sheet=p.get_by_role('dialog',name='Line details')
+    def plan(index,priority,minutes=None):
+        p.locator('[data-line-index]').nth(index).tap()
+        expect(sheet).to_be_visible()
+        for label in ['Priority '+str(priority),minutes,'Done']:
+            if label:
+                sheet.get_by_role('button',name=label,exact=True).tap()
+        expect(sheet).to_have_count(0)
+    p.bring_to_front()
+    area.focus()
+    p.get_by_title('Select All',exact=True).tap()
+    p.keyboard.press('Backspace')
+    area.evaluate("""el=>{
+        const html='<p>Keep at top</p><p><strong><u>Yard work</u></strong>:</p>'+
+        '<ol start="3"><li>Wash</li><li>Paint</li><li>Repair</li></ol>'+
+        '<p><strong>Work</strong></p><p>- File</p><p>- Call</p>'+
+        '<p><u>Home</u></p><p>Read <strong>today</strong></p><p>Buy milk</p>'+
+        '<p>Garage:</p><ul><li>Tools</li><li>Oil</li></ul>';
+        const data=new DataTransfer();
+        data.setData('text/html',html);
+        el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}))
+    }""")
+    initial=['Keep at top','Yard work:','Wash','Paint','Repair','Work','- File','- Call',
+             'Home','Read today','Buy milk','Garage:','Tools','Oil']
+    expect(labels).to_have_text(initial)
+    synced(p)
+    plan(3,7,'1h')
+    plan(4,7,'15m')
+    expect(area.locator('ol li')).to_have_text(['Repair','Paint','Wash'])
+    expect(area.locator('ol')).to_have_attribute('start','3')
+    plan(7,10)
+    plan(10,9)
+    plan(13,10,'15m')
+    final=['Keep at top','Yard work:','Repair','Paint','Wash','Work','- Call','- File',
+           'Home','Buy milk','Read today','Garage:','Oil','Tools']
+    expect(labels).to_have_text(final)
+    expect(labels.nth(1).locator('strong')).to_have_text('Yard work')
+    expect(labels.nth(1).locator('u')).to_have_text('Yard work')
+    p.get_by_title('Undo',exact=True).tap()
+    expect(labels).to_have_text(final[:-2]+['Tools','Oil'])
+    p.get_by_title('Redo',exact=True).tap()
+    expect(labels).to_have_text(final)
+    synced(p)
+    tab(p,'Now')
+    expect(p.locator('h1')).to_have_text('Now')
+    tab(p,'Scratch')
+    expect(labels).to_have_text(final)
+    print('PASS',browser,'titles bound numbered, dash, plain and bullet tasks with stable times, Undo, Redo and reopening')
+
+
 def plan_lines(p, browser):
+    titled_sections(p,browser)
     rows=p.locator('.tiptap > p')
     grips=p.locator('[data-line-index]')
     sheet=p.get_by_role('dialog',name='Line details')

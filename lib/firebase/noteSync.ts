@@ -9,7 +9,7 @@ import {
 } from 'firebase/firestore';
 import { mergeChanges } from './merge';
 import { db, auth } from './config';
-import { openNote, sealNote, unlocked, type SealedNote } from '../vault';
+import { noteLimit, openNote, sealNote, unlocked, type SealedNote } from '../vault';
 import { Note } from '@/lib/types';
 import { acknowledge, getSyncQueue, matches, Pending } from '@/lib/utils/localStorage';
 
@@ -79,7 +79,7 @@ async function upload(item: Pending & { data: Note }) {
     };
     assertOwner(uid);
     const encrypted = sealNote({ ...remote, ...updates });
-    if (encrypted.box.length > 980000) return { saved: remote, conflict: true };
+    if (encrypted.box.length > noteLimit) return { saved: remote, conflict: true };
     transaction.set(ref, encrypted);
     return { saved: { ...remote, ...updates }, conflict: false };
   });

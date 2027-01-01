@@ -2,7 +2,7 @@
 
 import { useEffect } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
-import { useRoute, navigate, useScratchLaunch } from '@/lib/navigation';
+import { useRoute, useScratchLaunch } from '@/lib/navigation';
 import Book from '@/components/dashboard/Book';
 import Start from '@/components/dashboard/Start';
 import Notebook from '@/components/dashboard/Notebook';

@@ -14,7 +14,7 @@ import {
 import { db, auth } from './config';
 import { photoID } from './storage';
 import { readNote } from './firestore';
-import { openBytes, seal, unlocked, unseal } from '../vault';
+import { noteLimit, openBytes, seal, unlocked, unseal } from '../vault';
 import type { Note, Notebook } from '../types';
 import { extractImageUrls } from '../utils/imageHelpers';
 import { stapleNames } from '../utils/noteHelpers';
@@ -163,7 +163,7 @@ export async function applyArchive(uid: string, plan: Plan, before: Before, sign
       contentPlain: n.contentPlain,
       images: n.images,
     });
-    requireValid(box.length <= 980000);
+    requireValid(box.length <= noteLimit);
     const revision = record
       ? (record.get('revision') || 0) + 1
       : Math.max(now.toMillis(), (n.revision || 0) + 1);

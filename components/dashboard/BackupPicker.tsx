@@ -54,6 +54,10 @@ export default function BackupPicker({
 
   return (
     <>
+      {history.backupPercent >= 80 && <p className="text-sm font-medium text-amber-700 dark:text-amber-300">
+        Latest backup uses {history.backupPercent}% of 24 MiB. Photos count toward this limit.
+        Pause new photos and save an encrypted copy. Existing backups remain available.
+      </p>}
       {history.overdue && !history.failed && history.verification !== 'behind' && (
         <button className="min-h-11 underline" disabled={waiting} onClick={history.retry}>Back up now</button>
       )}

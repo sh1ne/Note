@@ -84,7 +84,7 @@ export default function MorePage() {
   const { user } = useAuth();
   const { theme, setTheme } = useTheme();
   const notebookSlug = location.pathname.split('/')[1];
-  const { notebookId, fresh, history, sync, widget } = useBook();
+  const { notebookId, history, sync, widget } = useBook();
   const [notebooks, setNotebooks] = useState<Notebook[]>([]);
 
   const [showDefaultConfirm, setShowDefaultConfirm] = useState<{

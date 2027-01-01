@@ -10,13 +10,14 @@ import { photoAudit } from './verifyNote';
 import { backup } from './storage';
 import { applyArchive, inspectArchive, checkReady, RestoreError, type Archive } from './restore';
 
-export type Version = { id: string; at: string; revision: string; sha: string };
+export type Version = { id: string; at: string; revision: string; sha: string; bytes?: number };
 type History = {
   versions: Version[]; message: string; failed?: boolean;
   verification?: 'reading' | 'verified' | 'behind' | 'unavailable';
 };
 const initial: History = { versions: [], message: 'Waiting for Firebase' };
-const tooLarge = 'Cloud backup exceeds 24 MB. Save an encrypted copy below.';
+const backupLimit = 24 * 1024 * 1024;
+const tooLarge = 'Backup exceeds 24 MiB. Automatic backups have stopped. Save an encrypted copy below.';
 // Allow a full backup attempt before a non-trusted session's five-minute lock.
 const interval = 3 * 60_000;
 const overdueAfter = 10 * 60_000;
@@ -127,7 +128,7 @@ export async function completeBackup(uid: string, signal: AbortSignal) {
 }
 
 async function upload(uid: string, copy: { body: string; revision: string }, signal: AbortSignal) {
-  if (copy.body.length > 24 * 1024 * 1024) throw Error(tooLarge);
+  if (copy.body.length > backupLimit) throw Error(tooLarge);
   const response = await request(uid, '', signal, copy.body, copy.revision);
   const saved: Version = await response.json();
   if (!saved.id || saved.revision !== copy.revision) throw Error('Invalid receipt');
@@ -353,13 +354,17 @@ export function useAutomaticBackup(uid: string, fresh: boolean, notes: Note[] | 
     setHistory(prev => prev.verification === 'verified' ? { ...prev, verification: undefined } : prev);
     if (fresh) schedule.current();
   }, [fresh, notes, uid]);
-  return { ...history, overdue, photoProblem, checking, verify: () => verifyNow.current(), retry: () => retryNow.current(), restore: (v: Version) => restoreNow.current(v) };
+  const backupPercent = Math.floor((history.versions[0]?.bytes || 0) * 100 / backupLimit);
+  return { ...history, backupPercent, overdue, photoProblem, checking, verify: () => verifyNow.current(), retry: () => retryNow.current(), restore: (v: Version) => restoreNow.current(v) };
 }
 
 async function verifiedDownload(uid: string, version: Version, signal: AbortSignal) {
   const response = await request(uid, '?id=' + encodeURIComponent(version.id), signal);
   const raw = await response.text();
   if ((await sha(raw)) !== version.sha || !unlocked(uid)) throw Error('Backup unavailable');
+  // Older KV entries predate size metadata. Manual verification already
+  // downloads the archive, so it can also measure those without a second read.
+  version.bytes ??= new TextEncoder().encode(raw).length;
   const data = JSON.parse(raw);
   if (data.uid !== uid || data.format !== 'noter-1') throw Error('Invalid backup');
   return unseal<Archive>('export', data.box);

@@ -144,6 +144,55 @@ def drill(p, browser):
     expect(p.locator('.tiptap')).to_have_text('Delayed backup')
     print('PASS overdue edits warn after offline restart and clear after confirmed backup')
 
+def capacity(p):
+    # Simulate size metadata on both list reads and new upload receipts. Never upload a
+    # 20 MiB archive or touch a real account to exercise the warning.
+    def near_limit(route):
+        response=route.fetch()
+        if not response.ok:
+            return route.fulfill(response=response)
+        data=response.json()
+        rows=data if isinstance(data,list) else [data]
+        if rows: rows[0]['bytes']=20*1024*1024
+        route.fulfill(response=response,json=data)
+    p.route('**/api/backup',near_limit)
+    p.reload()
+    unlock(p)
+    warning=p.get_by_text('Backup 83% full.',exact=False)
+    expect(warning).to_be_visible()
+    tab(p,'More')
+    p.locator('summary').filter(has_text='Backup').click()
+    expect(p.get_by_text('Latest backup uses 83%',exact=False)).to_be_visible()
+    p.unroute('**/api/backup',near_limit)
+    p.reload()
+    unlock(p)
+    tab(p,'Now')
+    synced(p)
+    expect(warning).to_have_count(0)
+    # Exercise the real note field with offline test text. A failed oversize
+    # edit must preserve the previous saved draft and recover on shortening.
+    p.context.set_offline(True)
+    try:
+        editor=p.locator('.tiptap')
+        editor.focus()
+        p.keyboard.press('Control+a')
+        p.keyboard.insert_text('x ' * 150000)
+        note_warning=p.get_by_text('Continue in a new note soon.',exact=False)
+        expect(note_warning).to_be_visible()
+        expect(p.get_by_role('status').first).to_have_text('Saved here · Offline')
+        p.keyboard.insert_text('x ' * 50000)
+        expect(p.get_by_text('Note too large to save.',exact=False)).to_be_visible()
+        expect(p.get_by_role('status').first).not_to_have_text('Synced: Firebase')
+        replace(p,'A smaller note')
+        expect(note_warning).to_have_count(0)
+        expect(p.get_by_text('Note too large to save.',exact=False)).to_have_count(0)
+    finally:
+        p.context.set_offline(False)
+    synced(p)
+    expect(p.locator('.tiptap')).to_have_text('A smaller note')
+    print('PASS backup capacity, large note, oversized edit, shortening and resync')
+
+
 if __name__ == '__main__':
     assert os.environ['GCLOUD_PROJECT']=='demo-note' and os.environ['NOTER_KV_TEST_STATE']
     with sync_playwright() as pw:
@@ -156,5 +205,6 @@ if __name__ == '__main__':
         webkit.close()
         device(chrome,'Chromium')
         drill(desktop,chrome)
+        capacity(desktop)
         chrome.close()
         assert not errors,errors

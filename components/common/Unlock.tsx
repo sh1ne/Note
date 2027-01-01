@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import { doc, getDocFromServer, runTransaction } from 'firebase/firestore';
 import { auth, db } from '@/lib/firebase/config';
 import { logOut } from '@/lib/firebase/auth';
-import { deviceKey, trustDevice } from '@/lib/trustedDevice';
+import { deviceKey, readDevice, trustDevice } from '@/lib/trustedDevice';
 import { activate, checkedSession, prepare, type Header } from '@/lib/vault';
 
 export default function Unlock({ uid, complete }: { uid: string; complete: (trusted: boolean) => void }) {
@@ -15,8 +15,9 @@ export default function Unlock({ uid, complete }: { uid: string; complete: (trus
   const cache = 'noter:key-info:' + uid;
   useEffect(() => {
     let live = true;
+    const stored = readDevice(uid);
     async function open(header: Header) {
-      const key = await deviceKey(uid, header);
+      const key = await deviceKey(uid, header, stored);
       if (!live || auth.currentUser?.uid !== uid) { key?.fill(0); return; }
       if (key) {
         try {

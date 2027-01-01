@@ -1,7 +1,7 @@
 import { openDB, type DBSchema } from 'idb';
 import type { Note, Notebook } from '../types';
 import { stapleNames } from '../types';
-import { current, seal, unseal, openNote, sealNote, type SealedNote } from '../vault';
+import { noteLimit, current, seal, unseal, openNote, sealNote, type SealedNote } from '../vault';
 
 export type Base = Pick<Note, 'content' | 'title'>;
 export interface Pending {
@@ -78,7 +78,7 @@ function readQueue(entry: Queued): Pending {
 export async function writeDraft(note: Note, before?: Note) {
   const db = await getDB();
   const data = sealNote(note);
-  if (data.box.length > 980000) throw Error('Split this note into smaller notes.');
+  if (data.box.length > noteLimit) throw Error('Split this note into smaller notes.');
   const tx = db.transaction(['notes', 'syncQueue'], 'readwrite');
   const queue = tx.objectStore('syncQueue');
   const old = await queue.get(note.id);

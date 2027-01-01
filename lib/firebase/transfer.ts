@@ -1,7 +1,7 @@
 import { doc, runTransaction } from 'firebase/firestore';
 import { auth, db } from './config';
 import { readNote } from './firestore';
-import { sealNote, unlocked } from '../vault';
+import { noteLimit, sealNote, unlocked } from '../vault';
 import { getDB, matches } from '../utils/localStorage';
 import { extractImageUrls } from '../utils/imageHelpers';
 import type { Note } from '../types';
@@ -35,7 +35,7 @@ export async function transfer(source: Note, target: Note, part: Body, remainder
     const updated = (note: Note, body: Body) => {
       const next = sealNote({ ...note, ...body, images: extractImageUrls(body.content),
         changeId: crypto.randomUUID(), revision: (note.revision ?? 0) + 1, updatedAt: new Date() });
-      if (next.box.length > 980000) throw Error('Note too large');
+      if (next.box.length > noteLimit) throw Error('Note too large');
       return { box: next.box, updatedAt: next.updatedAt, revision: next.revision, changeId: next.changeId };
     };
     const empty = !dst.content || dst.content === '<p></p>';

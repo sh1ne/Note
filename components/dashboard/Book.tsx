@@ -188,6 +188,11 @@ export default function Book({ uid, slug, children }: {
   if (!book) return error ? <ErrorMessage message={error} onRetry={retry} /> : <LoadingSpinner message="Opening notebook…" />;
   return <BookContext.Provider value={{...book, sync, widget, history, fresh: book.fresh && !error, moving, moved, moveToTrash}}>
     <div className="book-frame">
+    {history.backupPercent >= 80 && !history.failed && !history.overdue && (
+      <div role="alert" className="shrink-0 bg-amber-100 text-amber-950 px-3 py-1 text-center text-sm font-semibold">
+        Backup {history.backupPercent}% full. Check More → Backup.
+      </div>
+    )}
     {(history.overdue || (history.failed && book.fresh)) && (
       <div role="alert" className="shrink-0 bg-amber-100 text-amber-950 px-3 py-1 text-center text-sm font-semibold">
         {history.failed && book.fresh ? 'Backup failed. Check More → Backup.' :

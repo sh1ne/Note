@@ -38,13 +38,23 @@ export async function trustDevice(uid: string, header: Header, key: Uint8Array) 
   check.fill(0);
 }
 
-export async function deviceKey(uid: string, header: Header) {
+// Read only the wrapped record in parallel with the online owner checks.
+export async function readDevice(uid: string) {
   try {
     const id = localStorage.getItem(flag(uid));
-    if (!id || header.version !== 1 || bytes64(header.salt).length !== 32) return;
+    if (!id) return;
     const db = await database();
     const item = await db.get('devices', uid).finally(() => db.close());
     if (!item || item.id !== id || item.device.extractable !== false) return;
+    return { id, item };
+  } catch { return; }
+}
+
+export async function deviceKey(uid: string, header: Header, stored = readDevice(uid)) {
+  try {
+    const record = await stored;
+    if (!record || header.version !== 1 || bytes64(header.salt).length !== 32) return;
+    const { id, item } = record;
     const key = await crypto.subtle.decrypt(
       { name: 'AES-GCM', iv: item.iv, additionalData: context(uid, header) }, item.device, item.box,
     );

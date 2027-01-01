@@ -198,69 +198,20 @@ export const getNotebookBySlug = async (userId: string, slug: string): Promise<N
   }
 };
 
-/**
- * Delete all notes for a specific notebook
- */
-export const deleteAllNotesForNotebook = async (notebookId: string, userId?: string): Promise<number> => {
-  const constraints = [
-    where('notebookId', '==', notebookId)
-  ];
-  
-  if (userId) {
-    constraints.push(where('userId', '==', userId));
+// Keep the parent book until its notes and tabs are gone. The tab rules
+// check that book for ownership. Never delete from an incomplete offline list.
+export async function deleteNotebook(notebookId: string, userId: string) {
+  const inBook = where('notebookId', '==', notebookId);
+  const notes = query(collection(db, 'noterNotes'), inBook, where('userId', '==', userId));
+  const tabs = query(collection(db, 'noterTabs'), inBook);
+  for (const request of [notes, tabs]) {
+    const snapshot = await getDocsFromServer(request);
+    for (const row of snapshot.docs) await deleteDoc(row.ref);
   }
-  
-  const q = query(collection(db, 'noterNotes'), ...constraints);
-  const snapshot = await getDocs(q);
-  
-  let deletedCount = 0;
-  for (const noteDoc of snapshot.docs) {
-    try {
-      await deleteDoc(doc(db, 'noterNotes', noteDoc.id));
-      deletedCount++;
-    } catch (error) {
-      throw error;
-    }
-  }
-  
-  return deletedCount;
-};
-
-/**
- * Delete all tabs for a notebook (including staple tabs)
- */
-export const deleteAllTabsForNotebookIncludingStaple = async (notebookId: string): Promise<number> => {
-  const tabsRef = collection(db, 'noterTabs');
-  const q = query(tabsRef, where('notebookId', '==', notebookId));
-  const snapshot = await getDocs(q);
-  
-  let deletedCount = 0;
-  for (const tabDoc of snapshot.docs) {
-    try {
-      await deleteDoc(doc(db, 'noterTabs', tabDoc.id));
-      deletedCount++;
-    } catch (error) {
-      throw error;
-    }
-  }
-  
-  return deletedCount;
-};
-
-export const deleteNotebook = async (notebookId: string, userId?: string) => {
-  // First, delete all notes for this notebook
-  const deletedNotesCount = await deleteAllNotesForNotebook(notebookId, userId);
-  console.log(`Deleted ${deletedNotesCount} notes for notebook ${notebookId}`);
-  
-  // Then, delete all tabs for this notebook (including staple tabs)
-  const deletedTabsCount = await deleteAllTabsForNotebookIncludingStaple(notebookId);
-  console.log(`Deleted ${deletedTabsCount} tabs for notebook ${notebookId}`);
-  
-  // Finally, delete the notebook itself
   await deleteDoc(doc(db, 'noterBooks', notebookId));
   const { getDB } = await import('../utils/localStorage');
-  await (await getDB()).delete('notebooks',notebookId);
-};
+  await (await getDB()).delete('notebooks', notebookId);
+}
 
 // Tabs
 export const getTabs = async (notebookId: string): Promise<Tab[]> => {

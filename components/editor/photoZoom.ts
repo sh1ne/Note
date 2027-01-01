@@ -14,7 +14,7 @@ function gesture(points: Map<number, Point>) {
 // the pan limits, so even very wide pictures can't be lost offscreen.
 export function usePhotoZoom(src: string, initial: number) {
   const panel = useRef<HTMLDivElement>(null);
-  const adjust = useRef((factor: number) => {});
+  const adjust = useRef<(factor: number) => void>(() => {});
   useLayoutEffect(() => {
     const pane = panel.current;
     const image = pane?.querySelector('img');

@@ -38,6 +38,11 @@ The live site is [Noter](https://noter.ryankrajniak.com/) with [Now](https://not
 - [x] Pause the old Vercel project after the previous DNS cache window. Its root and login returned `503 DEPLOYMENT_PAUSED`. The custom login and shortcut both returned HTTP 200 from Cloudflare. Keep the old project dormant for rollback.
 - [x] Verify that the GitHub About link opens the Cloudflare site. The repository website is a separate setting from the README.
 
+## Section sorting and capacity
+- [ ] Verify on iPhone that changing a priority below a bold or underlined title or plain label ending with a colon preserves the sections above and below. Check numbering, time ties and Undo.
+- [x] Confirm only the edited section reorders, even if another has a custom drag order.
+- [x] Check 80% warnings using encrypted text and simulated backup size metadata. Confirm warnings clear below the threshold in the isolated project.
+
 ## Acceptance
 
 - [ ] Use only disposable content until these checks pass. Create the passphrase once, save it safely, then sign in and unlock on each additional device.
@@ -84,7 +89,8 @@ The live site is [Noter](https://noter.ryankrajniak.com/) with [Now](https://not
 - [ ] Choose **Save encrypted copy**. Open that file in the offline reader and confirm the test text and picture are readable without restoring over live notes.
 - [ ] On a disposable notebook, select a dated copy under More → Backup and cancel. Confirm a restore and verify the text, photos, Trash and pre-restore copy on a second device.
 - [x] Owner reported **Backup verified** for Test 5 on January 1, 2027.
-- [ ] Enable **Keep unlocked on this device** only on a personal device. Reopen via the paired widget, leave idle for six minutes, and check offline access. Check that a fresh profile still requires sign-in and the passphrase.
-- [ ] On both devices, verify the saved **Noter unlock** entry under **More → Backup → Check saved passphrase**.
-- [ ] Confirm a signed-out request to each of `/api/backup` and `/api/widget` returns 401 and no archive data.
+- [x] Owner confirmed permanent unlock.
+- [ ] Check an offline cold launch. Enable **Keep unlocked on this device** only on a personal device. Reopen via the paired widget, leave idle for six minutes, and check offline access. Check that a fresh profile still requires sign-in and the passphrase.
+- [x] Owner verified the saved **Noter unlock** entry under **More → Backup → Check saved passphrase** on both devices.
+- [x] Confirm a signed-out request to each of `/api/backup` and `/api/widget` returns 401 and no archive data.
 - [ ] Verify the bottom row touches the screen edge with the keyboard closed. Tap the bottom of a short note, type and verify Back, Undo and sync stay visible in the installed iPhone app.

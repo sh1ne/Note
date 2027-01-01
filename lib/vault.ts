@@ -88,10 +88,26 @@ export const unseal = <T>(label: string, box: string): T =>
 
 type Fields = Pick<Note, 'title' | 'content' | 'contentPlain' | 'images'>;
 export type SealedNote = Omit<Note, keyof Fields> & { box: string };
+// Keep in step with validBox in firestore.rules. The check in writeDraft
+// still enforces the limit on the actual encrypted value before any write.
+export const noteLimit = 980_000;
+function fields({ title, content, contentPlain, images }: Note): Fields {
+  return { title, content, contentPlain, images };
+}
+export function notePressure(note: Note) {
+  // Ordinary notes cannot approach the limit even with six-byte JSON escapes.
+  // Photo references are short IDs. The pictures live in separate documents.
+  if (note.content.length + note.contentPlain.length + note.title.length < 90_000 && !note.images?.length)
+    return 0;
+  const bytes = utf8.encode(JSON.stringify(fields(note))).length;
+  // Same base64 framing as sealWith, including the nonce, separator and GCM tag.
+  const length = 17 + 4 * Math.ceil((bytes + 16) / 3);
+  return length > noteLimit ? 101 : Math.floor(100 * length / noteLimit);
+}
 export function sealNote(note: Note): SealedNote {
   if (!unlocked(note.userId)) throw Error('Locked');
   const { title, content, contentPlain, images, ...meta } = note;
-  return { ...meta, box: seal('note:' + note.id, { title, content, contentPlain, images }) };
+  return { ...meta, box: seal('note:' + note.id, fields(note)) };
 }
 export function openNote(record: SealedNote): Note {
   if (!unlocked(record.userId)) throw Error('Locked');
