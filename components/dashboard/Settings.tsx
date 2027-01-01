@@ -30,6 +30,7 @@ import { newNote } from '@/lib/utils/noteHelpers';
 import { getSyncQueue } from '@/lib/utils/localStorage';
 import WidgetSetup from './WidgetSetup';
 import BackupPicker from './BackupPicker';
+import RecoveryCheck from './RecoveryCheck';
 import { backup } from '@/lib/firebase/storage';
 import { completeBackup } from '@/lib/firebase/automaticBackup';
 
@@ -391,6 +392,7 @@ export default function MorePage() {
                 {exporting ? 'Preparing…' : 'Save encrypted copy'}
               </button>
             )}
+            <RecoveryCheck />
           </Section>
           <Section title="iPhone widget">
             {isOnline ? <WidgetSetup /> : <p>Reconnect to set up your widget.</p>}

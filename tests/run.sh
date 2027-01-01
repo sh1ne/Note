@@ -12,6 +12,7 @@ if [[ -n "${PAGES_TEST_BIN:-}" ]]; then
   sed -i.bak 's|note-3cc91|demo-note|g;s|https://firestore.googleapis.com|http://127.0.0.1:8080|g' "$testdir/_worker.js"
   rm "$testdir/_worker.js.bak"
   state=$(mktemp -d)
+  export NOTER_KV_TEST_STATE="$state"
   "$PAGES_TEST_BIN" pages dev "$testdir" --kv NOTER_BACKUPS --persist-to "$state" --ip 127.0.0.1 --port 3111 --compatibility-date 2026-01-01 &
 else
   node node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3111 > /dev/null &
@@ -25,4 +26,9 @@ fi
 node tests/backup.mjs
 if [[ -n "${PAGES_TEST_BIN:-}" ]]; then node tests/widget.mjs; fi
 node tests/permissions.cjs
-python3 -u tests/offline.py
+if [[ "${NOTER_DEVICE_TEST:-}" = 1 ]]; then
+  export PATH="$(dirname "$PAGES_TEST_BIN"):$PATH"
+  python3 -u tests/device.py
+else
+  python3 -u tests/offline.py
+fi

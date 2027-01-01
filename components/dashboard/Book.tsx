@@ -188,9 +188,16 @@ export default function Book({ uid, slug, children }: {
   if (!book) return error ? <ErrorMessage message={error} onRetry={retry} /> : <LoadingSpinner message="Opening notebook…" />;
   return <BookContext.Provider value={{...book, sync, widget, history, fresh: book.fresh && !error, moving, moved, moveToTrash}}>
     <div className="book-frame">
-    {history.failed && book.fresh && (
+    {(history.overdue || (history.failed && book.fresh)) && (
       <div role="alert" className="shrink-0 bg-amber-100 text-amber-950 px-3 py-1 text-center text-sm font-semibold">
-        Backup failed. Check More → Backup.
+        {history.failed && book.fresh ? 'Backup failed. Check More → Backup.' :
+          'Recent changes still need a confirmed backup. Keep Noter open online.'}
+      </div>
+    )}
+    {history.photoProblem && book.fresh && (
+      <div role="alert" className="shrink-0 bg-amber-100 text-amber-950 px-3 py-1 text-center text-sm font-semibold">
+        Couldn’t verify a photo on Firebase. Keep your local data.
+        <button className="ml-2 underline" disabled={history.checking} onClick={history.retry}>Check again</button>
       </div>
     )}
     {moveFailed && <div role="alert" className="p-3 bg-red-900 text-white">

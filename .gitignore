@@ -47,3 +47,6 @@ next-env.d.ts
 .firebase/
 *-debug.log
 __pycache__/
+
+# Never commit rescue archives
+Noter-*.json

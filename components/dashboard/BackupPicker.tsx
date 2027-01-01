@@ -54,6 +54,9 @@ export default function BackupPicker({
 
   return (
     <>
+      {history.overdue && !history.failed && history.verification !== 'behind' && (
+        <button className="min-h-11 underline" disabled={waiting} onClick={history.retry}>Back up now</button>
+      )}
       {history.failed && (
         <div>
           <p role="alert" className="text-amber-500">

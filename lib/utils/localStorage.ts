@@ -177,7 +177,16 @@ export async function cacheRemote(remote: Note[], userId: string, notebookId: st
   return [...result.values()].filter((n) => !n.deletedAt);
 }
 export async function saveNotebookLocally(book: Notebook) {
-  await (await getDB()).put('notebooks', { ...book, name: seal('book:' + book.id, book.name) });
+  await saveNotebooksLocally([book]);
+}
+export async function saveNotebooksLocally(books: Notebook[]) {
+  if (!books.length) return;
+  const rows = books.map(book => {
+    if (current().uid !== book.userId) throw Error('Wrong owner');
+    return { ...book, name: seal('book:' + book.id, book.name) };
+  });
+  const tx = (await getDB()).transaction('notebooks', 'readwrite');
+  await Promise.all([tx.done, ...rows.map(row => tx.store.put(row))]);
 }
 function openBook(book: Notebook): Notebook {
   return { ...book, name: unseal<string>('book:' + book.id, book.name) };
@@ -190,5 +199,7 @@ export async function getAllNotebooksLocally() {
   return (await (await getDB()).getAll('notebooks')).map(openBook);
 }
 export async function getNotebookBySlugLocally(uid: string, slug: string) {
-  return (await getAllNotebooksLocally()).find((b) => b.userId === uid && b.slug === slug) ?? null;
+  const books = await (await getDB()).getAll('notebooks');
+  const match = books.find(book => book.userId === uid && book.slug === slug);
+  return match ? openBook(match) : null;
 }

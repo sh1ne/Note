@@ -2,6 +2,7 @@
 import os
 import json
 from tempfile import TemporaryDirectory
+from pathlib import Path
 from uuid import uuid4
 from playwright.sync_api import sync_playwright, expect
 
@@ -155,6 +156,32 @@ def automatic_backup(page):
     print('PASS continuous sync signals, independent encrypted copy with photos and unchanged rotation')
     print('PASS automatic Cloudflare backup, authenticated recovery, four photos, guest and second account denied')
     return json.loads(raw)
+
+def fresh_reader(browser, data):
+    # Start with no Noter profile, credentials, network, cached notes or pictures.
+    context = browser.new_context(offline=True, service_workers='block')
+    try:
+        reader = context.new_page()
+        reader.goto(Path('public/recover.html').resolve().as_uri())
+        reader.locator('#backup').set_input_files({
+            'name':'test.json', 'mimeType':'application/json', 'buffer':json.dumps(data).encode()})
+        reader.locator('#phrase').fill('wrong passphrase')
+        reader.locator('#read').click()
+        expect(reader.locator('#status')).to_contain_text('Could not open')
+        expect(reader.locator('article')).to_have_count(0)
+        reader.locator('#phrase').fill(phrase)
+        reader.locator('#read').click()
+        expect(reader.locator('#status')).to_contain_text('4 pictures')
+        expect(reader.locator('main img')).to_have_count(4)
+        expect(reader.locator('main')).to_contain_text('Belongs only to the first account')
+        reader.locator('main img').evaluate_all('imgs => Promise.all(imgs.map(i => i.decode()))')
+        reader.locator('#lock').click()
+        expect(reader.locator('#reader')).to_be_visible()
+        expect(reader.locator('article')).to_have_count(0)
+        print('PASS fresh offline profile rejected wrong passphrase, recovered text and decoded four photos')
+    finally:
+        context.close()
+
 
 def restore_test(a, b, copy):
     if not os.getenv('PAGES_TEST_BIN'):
@@ -450,17 +477,7 @@ def extended(a,b):
         b.context.set_offline(False)
     exported=decode_backup(b,data)
     assert len(exported['pictures'])==4 and not exported['missing']
-    reader=a.context.new_page()
-    reader.goto(URL+'/recover.html')
-    reader.locator('#backup').set_input_files({'name':'copy.json','mimeType':'application/json','buffer':json.dumps(data).encode()})
-    reader.locator('#phrase').fill(phrase)
-    reader.locator('#read').click()
-    expect(reader.locator('#status')).to_contain_text('4 pictures')
-    expect(reader.locator('main img')).to_have_count(4)
-    reader.locator('#lock').click()
-    expect(reader.locator('#reader')).to_be_visible()
-    reader.close()
-    print('PASS Web Crypto and the standalone backup reader recovered four encrypted pictures')
+    fresh_reader(a.context.browser, data)
     tab(a,'Short')
     replace(a,'Format this line')
     a.keyboard.press('Control+a')

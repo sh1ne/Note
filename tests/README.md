@@ -41,6 +41,10 @@ The Pages run includes [widget.mjs](widget.mjs), which runs the generated clipbo
 
 The two-device tests force a failed local write and verify the retried text in another browser. With WebKit and Pages enabled, the suite simulates standalone iOS, including paired resume, a fresh shortcut launch, opt-out and revocation. A physical iPhone is still needed to check the handoff between Scriptable, Shortcuts and the installed app.
 
+### Trusted device and recovery drill
+
+Run `NOTER_DEVICE_TEST=1 PAGES_TEST_BIN="$(command -v wrangler)" bash tests/emulators.sh` with the isolated demo Pages export above, local Firestore and Auth emulators, and both Playwright engines installed. This run uses fresh data. It checks trust across launches and logout, password-manager verification, network-independent recovery from the temporary KV store, image integrity and overdue backup warnings. The local recovery CLI reads only the disposable KV namespace. No production account is required.
+
 ## Public hosting check
 
 Run `python3 tests/hosting.py` from the production checkout with curl on your path. This read-only check requests the public site at `noter.ryankrajniak.com`. It checks response policies, login and signup routing, the shortcut, icons, service worker and recovery reader. It uses no credentials and makes no Firebase requests. Run the emulator suite separately to test signed-in behavior.

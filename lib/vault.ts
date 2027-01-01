@@ -1,4 +1,4 @@
-// The unlock key lives only in this JS context. Never persist it, even on a trusted device.
+// Raw keys stay in memory. Only an explicitly trusted device can keep a wrapped copy.
 import { gcm } from '@noble/ciphers/aes.js';
 import type { Note } from './types';
 
@@ -55,10 +55,20 @@ export async function prepare(uid: string, passphrase: string, header?: Header) 
       256,
     ),
   );
+  if (header) return checkedSession(uid, header, key);
   const label = 'noter:v1:' + uid + ':check';
-  if (header && decoder.decode(openWith(key, label, header.check)) !== 'Noter') throw Error('Locked');
-  const record: Header = header || { version: 1, salt, check: sealWith(key, label, utf8.encode('Noter')) };
+  const record: Header = { version: 1, salt, check: sealWith(key, label, utf8.encode('Noter')) };
   return { uid, key, header: record };
+}
+export function checkedSession(uid: string, header: Header, key: Uint8Array) {
+  try {
+    const label = 'noter:v1:' + uid + ':check';
+    if (decoder.decode(openWith(key, label, header.check)) !== 'Noter') throw Error('Locked');
+    return { uid, key, header };
+  } catch (error) {
+    key.fill(0);
+    throw error;
+  }
 }
 export function activate(next: Awaited<ReturnType<typeof prepare>>) {
   lock();

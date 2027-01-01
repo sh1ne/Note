@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { auth } from '@/lib/firebase/config';
 import { lock, unlocked } from '@/lib/vault';
@@ -16,6 +16,11 @@ export const useAuth = () => useContext(AuthContext);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<Identity | null>();
   const [isOpen, setOpen] = useState(false);
+  const [trusted, setTrusted] = useState(false);
+  const complete = useCallback((remember: boolean) => {
+    setTrusted(remember);
+    setOpen(true);
+  }, []);
   useEffect(
     () =>
       onAuthStateChanged(auth, (identity) => {
@@ -35,7 +40,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setOpen(false);
     };
     const check = () => {
-      if (Date.now() - last >= 300000) close();
+      if (!trusted && Date.now() - last >= 300000) close();
     };
     const active = () => {
       check();
@@ -47,12 +52,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       channel?.postMessage('lock');
       close();
     };
-    const events = ['keydown', 'pointerdown', 'input', 'scroll', 'touchstart'];
+    const events = trusted ? [] : ['keydown', 'pointerdown', 'input', 'scroll', 'touchstart'];
     events.forEach((name) => window.addEventListener(name, active, true));
     window.addEventListener('noter-lock', manual);
     window.addEventListener('pageshow', check);
     document.addEventListener('visibilitychange', check);
-    const interval = setInterval(check, 5000);
+    const interval = trusted ? undefined : setInterval(check, 5000);
     return () => {
       clearInterval(interval);
       events.forEach((name) => window.removeEventListener(name, active, true));
@@ -61,9 +66,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       document.removeEventListener('visibilitychange', check);
       channel?.close();
     };
-  }, [isOpen, user]);
+  }, [isOpen, user, trusted]);
   if (user && !isOpen && location.pathname !== '/login' && location.pathname !== '/signup')
-    return <Unlock key={user.uid} uid={user.uid} complete={() => setOpen(true)} />;
+    return <Unlock key={user.uid} uid={user.uid} complete={complete} />;
   return (
     <AuthContext.Provider value={{ user: isOpen ? (user ?? null) : null, loading: user === undefined }}>
       {children}

@@ -60,61 +60,29 @@ export async function createNotebook(userId: string, name: string, isDefault = f
   return book;
 }
 
-export const getNotebooks = async (userId: string): Promise<Notebook[]> => {
-  const isOffline = typeof window !== 'undefined' && !navigator.onLine;
-  
-  // If offline, try local cache first
-  if (isOffline) {
+export async function getNotebooks(userId: string): Promise<Notebook[]> {
+  const newest = (a: Notebook, b: Notebook) => b.createdAt.getTime() - a.createdAt.getTime();
+  if (!navigator.onLine) {
     try {
       const { getAllNotebooksLocally } = await import('../utils/localStorage');
-      const cachedNotebooks = await getAllNotebooksLocally();
-      const userNotebooks = cachedNotebooks.filter((nb) => nb.userId === userId);
-      if (userNotebooks.length > 0) {
-        return userNotebooks.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
-      }
-    } catch (cacheError) {
-      console.error('Error loading notebooks from cache:', cacheError);
-    }
-    // If not found in cache and offline, return empty array
-    return [];
+      return (await getAllNotebooksLocally()).filter(book => book.userId === userId).sort(newest);
+    } catch { return []; }
   }
-  
-  // Online: query Firestore
-  return retryFirestoreOperation(async () => {
-  const q = query(
-    collection(db, 'noterBooks'),
-    where('userId', '==', userId)
-  );
-  const snapshot = await getDocsFromServer(q);
-  const notebooks: Notebook[] = [];
-  for (const docSnapshot of snapshot.docs) {
-    const data = docSnapshot.data();
-    const slug = data.slug;
-    data.name = unseal<string>('book:'+docSnapshot.id,data.name);
-    notebooks.push({
-      id: docSnapshot.id,
-      ...data,
-      slug,
-      createdAt: data.createdAt.toDate(),
-      updatedAt: data.updatedAt.toDate(),
-    } as Notebook);
-  }
-  
-    // Cache all notebooks for offline access
-    try {
-      const { saveNotebookLocally } = await import('../utils/localStorage');
-      for (const notebook of notebooks) {
-        await saveNotebookLocally(notebook);
-      }
-    } catch (cacheError) {
-      console.error('Error caching notebooks:', cacheError);
-      // Don't fail the operation if caching fails
-  }
-  
-  // Sort by createdAt client-side to avoid needing an index
-  return notebooks.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  const request = query(collection(db, 'noterBooks'), where('userId', '==', userId));
+  const snapshot = await retryFirestoreOperation(() => getDocsFromServer(request));
+  const books = snapshot.docs.map(row => {
+    const data = row.data();
+    return {
+      ...data, id: row.id, name: unseal<string>('book:' + row.id, data.name),
+      createdAt: data.createdAt.toDate(), updatedAt: data.updatedAt.toDate(),
+    } as Notebook;
   });
-};
+  try {
+    const { saveNotebooksLocally } = await import('../utils/localStorage');
+    await saveNotebooksLocally(books);
+  } catch { /* A failed cache fill must not hide a confirmed online notebook. */ }
+  return books.sort(newest);
+}
 
 export const updateNotebook = async (
   notebookId: string,

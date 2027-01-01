@@ -1,11 +1,12 @@
 import { collection, getDocsFromServer, query, where } from 'firebase/firestore';
 import { useEffect, useRef, useState } from 'react';
-import { getSyncQueue, sameVersion } from '../utils/localStorage';
+import { getDB, sameVersion } from '../utils/localStorage';
 import type { Note, Notebook } from '../types';
 import { unlocked, unseal } from '../vault';
 import { db } from './config';
 import { ownerRequest, sha } from './ownerRequest';
 import { readNote } from './firestore';
+import { photoAudit } from './verifyNote';
 import { backup } from './storage';
 import { applyArchive, inspectArchive, checkReady, RestoreError, type Archive } from './restore';
 
@@ -16,7 +17,46 @@ type History = {
 };
 const initial: History = { versions: [], message: 'Waiting for Firebase' };
 const tooLarge = 'Cloud backup exceeds 24 MB. Save an encrypted copy below.';
-const interval = 5 * 60_000;
+// Allow a full backup attempt before a non-trusted session's five-minute lock.
+const interval = 3 * 60_000;
+const overdueAfter = 10 * 60_000;
+
+// Remember the FIRST uncovered edit, even across reloads. The timestamp is
+// only a warning trigger. Only a confirmed server snapshot can clear it.
+function watchChanges(uid: string, warn: (value: boolean) => void) {
+  const name = 'noter:backup-pending:' + uid;
+  let since = 0;
+  let generation = 0;
+  try { since = Number(localStorage.getItem(name)) || 0; } catch { /* memory only */ }
+  function check() {
+    const elapsed = Date.now() - since;
+    warn(!!since && (elapsed >= overdueAfter || elapsed < 0));
+  }
+  function mark() {
+    generation++;
+    if (since) return;
+    since = Date.now();
+    try { localStorage.setItem(name, String(since)); } catch { /* memory only */ }
+  }
+  function receipt(ticket: number) {
+    if (!since || ticket !== generation) return;
+    try {
+      if (localStorage.getItem(name) === String(since)) localStorage.removeItem(name);
+    } catch { /* memory only */ }
+    since = 0;
+    check();
+  }
+  check();
+  const timer = window.setInterval(check, 30000);
+  document.addEventListener('visibilitychange', check);
+  return {
+    mark, receipt, ticket: () => generation,
+    stop() {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', check);
+    },
+  };
+}
 
 async function request(uid: string, path: string, signal: AbortSignal, body?: string, revision?: string) {
   const response = await ownerRequest(uid, `/api/backup${path}`, signal, {
@@ -54,10 +94,11 @@ async function serverState(uid: string) {
   return { books, docs, revision };
 }
 
-async function snapshot(uid: string, last?: Version) {
+async function snapshot(uid: string, last?: Version, audit?: (notes: Note[]) => Promise<void>) {
   const { books, docs, revision } = await serverState(uid);
-  if (last?.revision === revision) return;
   const notes = docs.docs.map(readNote);
+  if (audit) await audit(notes);
+  if (last?.revision === revision) return;
   const notebooks = books.docs.map((d) => ({
     ...(d.data() as Notebook),
     id: d.id,
@@ -122,6 +163,8 @@ async function verifyArchive(uid: string, version: Version, signal: AbortSignal)
 export function useAutomaticBackup(uid: string, fresh: boolean, notes: Note[] | undefined) {
   const [history, setHistory] = useState<History>(initial);
   const [checking, setChecking] = useState(false);
+  const [overdue, setOverdue] = useState(false);
+  const [photoProblem, setPhotoProblem] = useState(false);
   const schedule = useRef<() => void>(() => {});
   const ready = useRef(false);
   const verifyNow = useRef<() => void>(() => {});
@@ -132,9 +175,23 @@ export function useAutomaticBackup(uid: string, fresh: boolean, notes: Note[] | 
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
+    const coverage = watchChanges(uid, setOverdue);
+    const inspectPhotos = photoAudit(uid, signal);
+    let problem = false;
+    async function audit(all: Note[]) {
+      problem = await inspectPhotos(all);
+      if (!signal.aborted) setPhotoProblem(problem);
+    }
     let timer = 0;
     let busy = false;
     let dirty = true;
+    let connection = 0;
+    const offline = () => {
+      connection++;
+      dirty = true;
+      clearTimeout(timer);
+      timer = 0;
+    };
     // The system clock can jump when the user corrects the time.
     let next = 0;
     let versions: Version[] = [];
@@ -152,8 +209,11 @@ export function useAutomaticBackup(uid: string, fresh: boolean, notes: Note[] | 
       busy = true;
       setChecking(true);
       dirty = false;
+      const started = connection;
       try {
-        if ((await getSyncQueue(uid)).length) {
+        const ticket = coverage.ticket();
+        if (await (await getDB()).count('syncQueue')) {
+          coverage.mark();
           dirty = true;
           next = performance.now() + 15000;
           return;
@@ -163,19 +223,37 @@ export function useAutomaticBackup(uid: string, fresh: boolean, notes: Note[] | 
         if (!Array.isArray(list) || signal.aborted) throw Error();
         // A second region can see older KV metadata for a short time.
         if (!versions.length || (list.length && list[0].at >= versions[0].at)) versions = list;
-        const copy = await snapshot(uid, versions[0]);
+        const copy = await snapshot(uid, versions[0], audit);
         if (signal.aborted) return;
         if (copy) {
           setHistory({ versions, message: 'Backing up…' });
           const saved = await upload(uid, copy, signal);
           versions = [saved, ...versions.filter((v) => v.id !== saved.id)].slice(0, 20);
           next = performance.now() + interval;
+        } else {
+          // Coalesce duplicate listener and focus events without extending
+          // the wait for changes that arrive during an active check.
+          next = performance.now() + 10000;
         }
-        if (!signal.aborted)
+        if (problem) {
+          dirty = true;
+          next = performance.now() + interval;
+        }
+        if (!signal.aborted) {
+          if (versions.length && ready.current && !(await (await getDB()).count('syncQueue')) && !signal.aborted)
+            coverage.receipt(ticket);
           setHistory({ versions, message: versions.length ? '' : 'Waiting for your first note' });
+        }
       } catch (error) {
         if (signal.aborted) return;
         dirty = true;
+        // If the device went offline during a read, retry after reconnect.
+        // A failed request on a stable connection still raises an alert.
+        if (started !== connection || !navigator.onLine) {
+          next = 0;
+          setHistory({ versions, message: 'Waiting for connection' });
+          return;
+        }
         next = performance.now() + 60000;
         const message =
           error instanceof Error && error.message === tooLarge
@@ -202,7 +280,10 @@ export function useAutomaticBackup(uid: string, fresh: boolean, notes: Note[] | 
         if (!Array.isArray(list) || !list.length || list[0].at < versions[0].at)
           throw Error('Backup list is still updating');
         versions = list;
+        const ticket = coverage.ticket();
         const verification = await verifyArchive(uid, versions[0], signal);
+        if (!signal.aborted && verification === 'verified') coverage.receipt(ticket);
+        if (!signal.aborted && verification === 'behind') coverage.mark();
         if (!signal.aborted) setHistory({ versions, message: '', verification });
       } catch {
         if (!signal.aborted) setHistory(prev => ({ ...prev, verification: 'unavailable' }));
@@ -239,6 +320,7 @@ export function useAutomaticBackup(uid: string, fresh: boolean, notes: Note[] | 
         versions = [saved, ...versions.filter((v) => v.id !== saved.id)].slice(0, 20);
         setHistory({ versions, message: '' });
         await applyArchive(uid, target, before, signal);
+        coverage.mark();
       } finally {
         busy = false;
         next = 0;
@@ -247,11 +329,19 @@ export function useAutomaticBackup(uid: string, fresh: boolean, notes: Note[] | 
     };
     schedule.current = change;
     const events = ['online', 'note-synced', 'pageshow', 'noter-books-changed'];
+    const edits = ['note-queued', 'note-synced', 'noter-books-changed'];
+    edits.forEach(event => window.addEventListener(event, coverage.mark));
+    window.addEventListener('offline', offline);
     events.forEach((event) => window.addEventListener(event, change));
     document.addEventListener('visibilitychange', change);
-    const retry = window.setInterval(change, interval);
+    // Confirmed edits and connectivity changes already schedule work.
+    // Idle sessions need a slower catch-up for changes in other notebooks.
+    const retry = window.setInterval(change, 15 * 60_000);
     return () => {
       controller.abort();
+      edits.forEach(event => window.removeEventListener(event, coverage.mark));
+      coverage.stop();
+      window.removeEventListener('offline', offline);
       clearTimeout(timer);
       clearInterval(retry);
       events.forEach((event) => window.removeEventListener(event, change));
@@ -263,7 +353,7 @@ export function useAutomaticBackup(uid: string, fresh: boolean, notes: Note[] | 
     setHistory(prev => prev.verification === 'verified' ? { ...prev, verification: undefined } : prev);
     if (fresh) schedule.current();
   }, [fresh, notes, uid]);
-  return { ...history, checking, verify: () => verifyNow.current(), retry: () => retryNow.current(), restore: (v: Version) => restoreNow.current(v) };
+  return { ...history, overdue, photoProblem, checking, verify: () => verifyNow.current(), retry: () => retryNow.current(), restore: (v: Version) => restoreNow.current(v) };
 }
 
 async function verifiedDownload(uid: string, version: Version, signal: AbortSignal) {

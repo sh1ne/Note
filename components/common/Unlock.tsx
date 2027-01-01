@@ -4,9 +4,10 @@ import { useState, useEffect } from 'react';
 import { doc, getDocFromServer, runTransaction } from 'firebase/firestore';
 import { auth, db } from '@/lib/firebase/config';
 import { logOut } from '@/lib/firebase/auth';
-import { activate, prepare, type Header } from '@/lib/vault';
+import { deviceKey, trustDevice } from '@/lib/trustedDevice';
+import { activate, checkedSession, prepare, type Header } from '@/lib/vault';
 
-export default function Unlock({ uid, complete }: { uid: string; complete: () => void }) {
+export default function Unlock({ uid, complete }: { uid: string; complete: (trusted: boolean) => void }) {
   const [header, setHeader] = useState<Header | null>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -14,14 +15,25 @@ export default function Unlock({ uid, complete }: { uid: string; complete: () =>
   const cache = 'noter:key-info:' + uid;
   useEffect(() => {
     let live = true;
+    async function open(header: Header) {
+      const key = await deviceKey(uid, header);
+      if (!live || auth.currentUser?.uid !== uid) { key?.fill(0); return; }
+      if (key) {
+        try {
+          activate(checkedSession(uid, header, key));
+          complete(true);
+          return;
+        } catch { /* Require the real passphrase on any mismatch. */ }
+      }
+      setHeader(header);
+    }
     async function check() {
       setError('');
       setHeader(undefined);
       const saved = localStorage.getItem(cache);
       if (!navigator.onLine) {
         if (!saved) throw Error('Open Noter online once before using it offline.');
-        setHeader(JSON.parse(saved));
-        return;
+        return open(JSON.parse(saved));
       }
       // A broad catch-all rule would also allow reading this reserved, empty path.
       const safety = getDocFromServer(doc(db, 'noterSafety', 'blocked')).then(
@@ -38,7 +50,8 @@ export default function Unlock({ uid, complete }: { uid: string; complete: () =>
         throw Error('Missing online key information. Keep the local copy and check Firebase.');
       if (saved && snapshot.data()?.check !== JSON.parse(saved).check)
         throw Error('The key information changed. Keep existing backups.');
-      setHeader(snapshot.exists() ? (snapshot.data() as Header) : null);
+      if (snapshot.exists()) return open(snapshot.data() as Header);
+      setHeader(null);
     }
     const timeout = setTimeout(() => {
       if (live) setError('Still waiting for Firebase. Check your connection and retry.');
@@ -62,7 +75,7 @@ export default function Unlock({ uid, complete }: { uid: string; complete: () =>
       clearTimeout(timeout);
       live = false;
     };
-  }, [uid, cache, attempt]);
+  }, [uid, cache, attempt, complete]);
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -85,11 +98,24 @@ export default function Unlock({ uid, complete }: { uid: string; complete: () =>
           tx.set(ref, next.header);
         });
       }
-      if (!form.isConnected || (auth.currentUser?.uid !== uid && navigator.onLine)) return;
+      if (!form.isConnected || auth.currentUser?.uid !== uid) { next.key.fill(0); return; }
       localStorage.setItem(cache, JSON.stringify(next.header));
+      const remember = data.has('remember');
+      if (remember) {
+        try {
+          await trustDevice(uid, next.header, next.key);
+        } catch {
+          next.key.fill(0);
+          setHeader(next.header);
+          setBusy(false);
+          setError('Could not remember this device. Uncheck Keep unlocked and try again.');
+          return;
+        }
+      }
+      if (!form.isConnected || auth.currentUser?.uid !== uid) { next.key.fill(0); return; }
       form.reset();
       activate(next);
-      complete();
+      complete(remember);
     } catch {
       setError(
         header
@@ -157,6 +183,13 @@ export default function Unlock({ uid, complete }: { uid: string; complete: () =>
                 />
               </label>
             )}
+            <label className="block text-sm">
+              <span className="flex items-center gap-2 min-h-10">
+                <input type="checkbox" name="remember" className="size-5 accent-emerald-300" />
+                Keep unlocked on this device
+              </span>
+              <span className="block text-gray-400">Anyone using this device can open your notes until you sign out.</span>
+            </label>
             <button
               type="submit"
               disabled={busy}
