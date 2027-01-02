@@ -25,9 +25,10 @@ export function applyPlan(editor: Editor, row: PlanTarget, priority: number, min
 export function reorder(editor: Editor, row: PlanTarget, item?: Node) {
   const { doc, pos, node } = row;
   if (editor.isDestroyed || editor.view.composing || editor.state.doc !== doc || doc.nodeAt(pos) !== node)
-    return;
+    return 'Try sorting again';
   const { fragment, landing: newPos } = taskOrder(doc, pos, item);
-  if (doc.content.eq(fragment) || !doc.type.validContent(fragment)) return;
+  if (!doc.type.validContent(fragment)) return 'Could not sort';
+  if (doc.content.eq(fragment)) return 'Already sorted';
   const tr = closeHistory(editor.state.tr);
   tr.replaceWith(0, doc.content.size, fragment);
   tr.setSelection(Selection.near(tr.doc.resolve(newPos + (node.isTextblock ? 1 : 2))));
@@ -39,9 +40,12 @@ export function reorder(editor: Editor, row: PlanTarget, item?: Node) {
     if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
       el.animate([{ backgroundColor: '#2eb99845' }, { backgroundColor: 'transparent' }], 280);
   }
+  return 'Sorted';
 }
 
-export default function LinePlan({ editor, row, close }: { editor: Editor; row: PlanTarget; close: () => void }) {
+export default function LinePlan({ editor, row, close, onSort }: {
+  editor: Editor; row: PlanTarget; close: () => void; onSort: (row: PlanTarget) => void;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const outside = useRef(false);
   const original = details(row.node);
@@ -79,7 +83,7 @@ export default function LinePlan({ editor, row, close }: { editor: Editor; row: 
         <TimeEstimate minutes={minutes} onChange={setMinutes} />
         {label && priority === original.priority && minutes === original.minutes &&
           <button type="button" className="w-full font-semibold text-[var(--accent)]"
-            onClick={() => { close(); reorder(editor, row); }}>{label}</button>}
+            onClick={() => { close(); onSort(row); }}>{label}</button>}
       </div>
     </dialog>
   );

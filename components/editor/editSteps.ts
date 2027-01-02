@@ -4,30 +4,30 @@ import { Plugin, PluginKey, type Transaction } from '@tiptap/pm/state';
 import { ReplaceStep } from '@tiptap/pm/transform';
 import type { Node } from '@tiptap/pm/model';
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
-import { justTyping } from './taskFields';
+import { headingMarks, sameSections } from './taskOrder';
 
 // Allow for the widest number, even for pasted lists starting at e.g. 99.
 // This is a view decoration, so the gutter is never stored in the note.
-function numberWidths(doc: Node) {
-  const widths: Decoration[] = [];
+function rowDecorations(doc: Node) {
+  const marks = headingMarks(doc);
   doc.descendants((node, pos) => {
     if (node.isTextblock) return false;
     if (node.type.name !== 'orderedList') return;
     const first = Number(node.attrs.start);
     const digits = Math.max(String(first).length, String(first + node.childCount - 1).length);
     // Safari needs an explicit list role when native markers are hidden.
-    widths.push(Decoration.node(pos, pos + node.nodeSize,
+    marks.push(Decoration.node(pos, pos + node.nodeSize,
       { role: 'list', style: `--number-width: ${digits}ch` }));
   });
-  return DecorationSet.create(doc, widths);
+  return DecorationSet.create(doc, marks);
 }
 
-const listWidths = new Plugin<DecorationSet>({
+const rowLayout = new Plugin<DecorationSet>({
   state: {
-    init: (_, state) => numberWidths(state.doc),
-    apply(tr, widths) {
-      if (!tr.docChanged) return widths;
-      return justTyping(tr) ? widths.map(tr.mapping, tr.doc) : numberWidths(tr.doc);
+    init: (_, state) => rowDecorations(state.doc),
+    apply(tr, marks) {
+      if (!tr.docChanged) return marks;
+      return sameSections(tr) ? marks.map(tr.mapping, tr.doc) : rowDecorations(tr.doc);
     },
   },
   props: { decorations(state) { return this.getState(state); } },
@@ -57,7 +57,7 @@ export const EditSteps = Extension.create({
   name: 'editSteps',
   priority: 1,
   addProseMirrorPlugins() {
-    return [listWidths, new Plugin<Run>({
+    return [rowLayout, new Plugin<Run>({
       key: run,
       state: {
         init: () => null,

@@ -581,19 +581,26 @@ body:has(.editor-shell) {
   font-weight: 700;
 }
 .rank-badge { width: var(--rank-width); }
-.sort-section {
-  position: absolute;
-  right: 28px;
-  z-index: 4;
-  padding: 0 10px;
-  min-height: 35px;
-  background: #78e1c4;
-  color: #082920;
-  font-size: 14px;
-  font-weight: 600;
-  border-radius: 10px;
+.tiptap .sortable-heading { padding-right: 52px; overflow-wrap: anywhere; }
+.line-controls .sort-section {
+  right: var(--grip-width);
+  width: 50px;
   touch-action: manipulation;
+  cursor: pointer;
+  color: #78e1c4;
+  font-size: 13px;
+  font-weight: 600;
+  user-select: none;
 }
+[data-theme="light"] .line-controls .sort-section { color: #096148; }
+.sort-section span {
+  line-height: 1.45;
+  border-radius: 6px;
+  padding-inline: 8px;
+  background: color-mix(in srgb, currentColor 13%, transparent);
+}
+.line-controls .sort-section:active span { background: #78e1c4; color: #082920; }
+.line-controls[data-drag] .sort-section { visibility: hidden; }
 .line-notice {
   position: fixed;
   top: calc(var(--noter-top) + var(--visible-top, 0px) + 60px);

@@ -1,13 +1,13 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import type { Editor } from '@tiptap/react';
 import type { Node } from '@tiptap/pm/model';
 import { Selection, TextSelection, type Transaction } from '@tiptap/pm/state';
-import { moveRow, sortLabel, taskLists as lists } from './taskOrder';
+import { moveRow, sameSections, taskLists as lists } from './taskOrder';
 import { copyLineText } from './lineCopy';
 import LinePlan, { applyPlan, reorder, type PlanTarget } from './LinePlan';
-import { details, duration, estimates, justTyping, timeAfterDrag } from './taskFields';
+import { details, duration, estimates, timeAfterDrag } from './taskFields';
 import { closeHistory } from '@tiptap/pm/history';
 
 // Share one width rule between the text and its handle for compound times.
@@ -92,9 +92,25 @@ function change(editor: Editor, doc: Node, row: Row, next?: Row) {
 export default function LineControls({ editor }: { editor: Editor }) {
   const layer = useRef<HTMLDivElement>(null);
   const [plan, setPlan] = useState<PlanTarget>();
-  const [sort, setSort] = useState<{ row: PlanTarget; top: number }>();
   const [notice, setNotice] = useState<string>();
   const [rows, setRows] = useState<Row[]>([]);
+  const noticeTimer = useRef(0);
+  function report(message: string, durationMs: number) {
+    clearTimeout(noticeTimer.current);
+    setNotice(message);
+    noticeTimer.current = window.setTimeout(() => setNotice(undefined), durationMs);
+  }
+  function sort(row: PlanTarget) {
+    report(reorder(editor, row), 1000);
+  }
+  function sortHeading(element: HTMLElement) {
+    // Resolve at tap time. Typing above this heading can shift its position
+    // without changing its height or requiring a new layout.
+    if (editor.isDestroyed || !layer.current || !element.isConnected ||
+        !element.classList.contains('sortable-heading')) return;
+    const row = touchedRow(editor, element, layer.current);
+    if (row) sort({ doc: editor.state.doc, pos: row.pos, node: row.node });
+  }
 
   useEffect(() => {
     const root = layer.current!;
@@ -103,7 +119,7 @@ export default function LineControls({ editor }: { editor: Editor }) {
     const area = editor.view.dom;
     const marker = root.querySelector<HTMLElement>('.line-drop')!;
     const ghost = root.querySelector<HTMLElement>('.line-drag')!;
-    let frame = 0, auto = 0, holdTimer = 0, noticeTimer = 0;
+    let frame = 0, auto = 0, holdTimer = 0;
     let held = false;
     let released: Row | undefined;
     let alive = true;
@@ -122,12 +138,6 @@ export default function LineControls({ editor }: { editor: Editor }) {
       }, 250);
     }
     let request = 0;
-    function report(message: string, durationMs: number) {
-      if (!alive) return;
-      clearTimeout(noticeTimer);
-      setNotice(message);
-      noticeTimer = window.setTimeout(() => setNotice(undefined), durationMs);
-    }
     async function copyLine(row: Row) {
       const id = ++request;
       if (editor.isDestroyed || editor.state.doc.nodeAt(row.pos) !== row.node) return;
@@ -148,24 +158,6 @@ export default function LineControls({ editor }: { editor: Editor }) {
       area.blur();
       setPlan({ doc: editor.state.doc, pos: row.pos, node: row.node });
     }
-    // Offer sorting on a heading tap without replacing its normal caret.
-    // Keep the button clear of the text, even on long or centered titles.
-    function headingTap(e: Event) {
-      setSort(undefined);
-      if (!(e.target instanceof Element) || !editor.state.selection.empty || editor.view.composing) return;
-      const el = e.target.closest('p,h1,h2,h3,h4,h5,h6');
-      if (!(el instanceof HTMLElement) || el.parentElement !== area) return;
-      const row = touchedRow(editor, el, root);
-      const doc = editor.state.doc;
-      if (!row || !sortLabel(doc, row.pos, true)) return;
-      const range = document.createRange();
-      range.selectNodeContents(el);
-      const fits = range.getBoundingClientRect().right < root.getBoundingClientRect().right - 140;
-      const below = el.getBoundingClientRect().top < scroller.getBoundingClientRect().top + 38;
-      const top = row.top + (fits ? 0 : below ? row.height : -36);
-      setSort({ row: { doc, pos: row.pos, node: row.node }, top });
-    }
-    function clearSort() { setSort(undefined); }
     let drag: {
       id: number; doc: Node; row: Row; peers: Row[]; target: Row;
       start: number; y: number; moved: boolean; estimate?: number;
@@ -196,22 +188,13 @@ export default function LineControls({ editor }: { editor: Editor }) {
       });
     }
     function changed({ transaction }: { transaction: Transaction }) {
-      if (!transaction.docChanged) {
-        // WebKit can deliver the caret transaction after the heading click.
-        // Keep its button for a collapsed caret in that same heading.
-        if (transaction.selectionSet) {
-          const { empty, $from } = transaction.selection;
-          setSort(prev => prev && empty && $from.depth === 1 && $from.before() === prev.row.pos ? prev : undefined);
-        }
-        return;
-      }
-      clearSort();
+      if (!transaction.docChanged) return;
       request++;
       released = undefined;
       if (drag || swipe) clear();
       setPlan(undefined);
       setNotice(undefined);
-      if (!justTyping(transaction)) layout();
+      if (!sameSections(transaction)) layout();
     }
     function track() {
       if (!drag?.moved) return;
@@ -394,10 +377,6 @@ export default function LineControls({ editor }: { editor: Editor }) {
     root.addEventListener('pointercancel', clear);
     root.addEventListener('lostpointercapture', clear);
     root.addEventListener('keydown', keyboard);
-    area.addEventListener('click', headingTap);
-    area.addEventListener('noter-text-tap', headingTap);
-    area.addEventListener('blur', clearSort);
-    root.addEventListener('pointerdown', clearSort);
     area.addEventListener('touchstart', start, {passive:true});
     area.addEventListener('touchmove', slide, {passive:false});
     area.addEventListener('touchend', end, {passive:false});
@@ -418,16 +397,12 @@ export default function LineControls({ editor }: { editor: Editor }) {
       root.removeEventListener('pointercancel', clear);
       root.removeEventListener('lostpointercapture', clear);
       root.removeEventListener('keydown', keyboard);
-      area.removeEventListener('click', headingTap);
-      area.removeEventListener('noter-text-tap', headingTap);
-      area.removeEventListener('blur', clearSort);
-      root.removeEventListener('pointerdown', clearSort);
       area.removeEventListener('touchstart', start);
       area.removeEventListener('touchmove', slide);
       area.removeEventListener('touchend', end);
       area.removeEventListener('touchcancel', clear);
       alive = false;
-      clearTimeout(noticeTimer);
+      clearTimeout(noticeTimer.current);
       surface.removeEventListener('contextmenu', blockMenu);
       surface.removeEventListener('selectstart', blockMenu);
       window.removeEventListener('blur', clear);
@@ -445,27 +420,33 @@ export default function LineControls({ editor }: { editor: Editor }) {
         const { priority, minutes } = details(row.node);
         const label = (priority ? ', priority ' + priority : '') + (minutes ? ', ' + duration(minutes) : '');
         return (
-          <button key={i} type="button" data-line-index={i} data-minutes={minutes || undefined}
-            style={{top: row.top, height: Math.min(36, row.height)}}
-            aria-label={'Reorder line ' + (i + 1) + label} title="Tap for priority and time, drag to reorder"
-            aria-haspopup="dialog" aria-keyshortcuts="ArrowUp ArrowDown Enter">
-            {(priority > 0 || minutes > 0) && (
-              <span className="line-badges">
-                {!!priority && <span className="rank-badge" data-rank={priority}>{priority}</span>}
-                {!!minutes && <span className="time-badge" title="Drag up or down to adjust time">{duration(minutes)}</span>}
-              </span>
+          <Fragment key={i}>
+            {row.element.classList.contains('sortable-heading') && (
+              <button type="button" className="sort-section" aria-label="Sort section"
+                style={{ top: row.top, height: Math.min(40, row.height) }}
+                onMouseDown={e => e.preventDefault()} onClick={() => sortHeading(row.element)}>
+                <span>Sort</span>
+              </button>
             )}
-            <svg width="13" height="16" aria-hidden="true" viewBox="0 0 16 16" fill="currentColor">
-              {[3,8,13].map(y => <g key={y}><circle cx="5.5" cy={y} r="1.35"/><circle cx="10.5" cy={y} r="1.35"/></g>)}
-            </svg>
-          </button>
+            <button type="button" data-line-index={i} data-minutes={minutes || undefined}
+              style={{top: row.top, height: Math.min(36, row.height)}}
+              aria-label={'Reorder line ' + (i + 1) + label} title="Tap for priority and time, drag to reorder"
+              aria-haspopup="dialog" aria-keyshortcuts="ArrowUp ArrowDown Enter">
+              {(priority > 0 || minutes > 0) && (
+                <span className="line-badges">
+                  {!!priority && <span className="rank-badge" data-rank={priority}>{priority}</span>}
+                  {!!minutes && <span className="time-badge" title="Drag up or down to adjust time">{duration(minutes)}</span>}
+                </span>
+              )}
+              <svg width="13" height="16" aria-hidden="true" viewBox="0 0 16 16" fill="currentColor">
+                {[3,8,13].map(y => <g key={y}><circle cx="5.5" cy={y} r="1.35"/><circle cx="10.5" cy={y} r="1.35"/></g>)}
+              </svg>
+            </button>
+          </Fragment>
         );
       })}
     </div>
-    {sort && <button type="button" className="sort-section" style={{ top: sort.top }}
-      onMouseDown={e => e.preventDefault()}
-      onClick={() => { setSort(undefined); reorder(editor, sort.row); }}>Sort section</button>}
-    {plan && <LinePlan editor={editor} row={plan} close={() => setPlan(undefined)} />}
+    {plan && <LinePlan editor={editor} row={plan} onSort={sort} close={() => setPlan(undefined)} />}
     {notice && <div className="line-notice" aria-live="polite">{notice}</div>}
   </>;
 }

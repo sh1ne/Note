@@ -1,5 +1,7 @@
 import { Fragment, type Node } from '@tiptap/pm/model';
-import { details } from './taskFields';
+import type { Transaction } from '@tiptap/pm/state';
+import { Decoration } from '@tiptap/pm/view';
+import { details, justTyping } from './taskFields';
 
 export const taskLists = new Set(['bulletList', 'orderedList', 'taskList']);
 
@@ -10,10 +12,11 @@ type Row = { pos: number; node: Node; list?: Node; priority: number; minutes: nu
 function title({node, list, priority, minutes}: Row) {
   if (node.type.name === 'heading') return true;
   if (list || priority || minutes || node.type.name !== 'paragraph') return false;
-  const text = node.textContent.trim();
+  const text = node.textContent.replace(/[\u200b\ufeff]/g, '').trim();
   if (!text || node.content.content.some(child => !child.isText)) return false;
   return /[:：]$/.test(text) || node.content.content.every(child =>
-    !child.textContent.trim() || child.marks.some(mark => ['bold', 'underline'].includes(mark.type.name)));
+    !child.textContent.replace(/[\u200b\ufeff]/g, '').trim() ||
+    child.marks.some(mark => ['bold', 'underline'].includes(mark.type.name)));
 }
 
 function rows(doc: Node) {
@@ -65,20 +68,60 @@ function bounds(ordered: Row[], target: number) {
   return { start, end, heading };
 }
 
-export function sortLabel(doc: Node, pos: number, headingOnly = false) {
-  // An ordinary text tap should never scan the whole document.
-  if (headingOnly) {
-    const node = doc.nodeAt(pos);
-    if (!node || !title({ pos, node, ...details(node) })) return;
+function isTask(row: Row) {
+  const text = row.list ? row.node.firstChild : row.node;
+  return text?.type.name === 'paragraph' && text.textContent.trim() &&
+    !text.content.content.some(child => child.type.name === 'image');
+}
+
+function sortable(ordered: Row[], start: number, end: number) {
+  let count = 0, ranked = false;
+  for (let i = start; i < end; i++) {
+    if (!isTask(ordered[i])) continue;
+    count++;
+    if (ordered[i].priority) ranked = true;
+    if (count >= 2 && ranked) return true;
   }
+  return false;
+}
+
+export function sortLabel(doc: Node, pos: number) {
   const ordered = rows(doc);
   const target = ordered.findIndex(row => row.pos === pos);
   if (target < 0) return;
-  const { start, end, heading } = bounds(ordered, target);
-  if (headingOnly && !heading) return;
-  const tasks = ordered.slice(start, end);
-  if (tasks.length < 2 || !tasks.some(task => task.priority)) return;
+  const { start, end } = bounds(ordered, target);
+  if (!sortable(ordered, start, end)) return;
   return start === 0 && end === ordered.length ? 'Sort note' : 'Sort section';
+}
+
+// Reserve room only on a heading with sortable tasks. Keep both the button
+// and its label outside the editable text, clipboard and saved HTML.
+export function headingMarks(doc: Node) {
+  const ordered = rows(doc);
+  const marks: Decoration[] = [];
+  for (let i = 0; i < ordered.length;) {
+    const row = ordered[i];
+    if (!title(row)) { i++; continue; }
+    const { start, end } = bounds(ordered, i);
+    if (sortable(ordered, start, end))
+      marks.push(Decoration.node(row.pos, row.pos + row.node.nodeSize, { class: 'sortable-heading' }));
+    i = end;
+  }
+  return marks;
+}
+
+// Most typing only shifts positions. A newly typed or deleted colon can
+// change two sections, even without changing the paragraph's height.
+export function sameSections(tr: Transaction) {
+  if (!justTyping(tr)) return false;
+  const step = tr.steps[0];
+  if (!('from' in step) || typeof step.from !== 'number') return false;
+  const pos = step.from;
+  const at = (doc: Node) => {
+    const { depth, parent: node } = doc.resolve(pos);
+    return depth === 1 && title({ pos, node, ...details(node) });
+  };
+  return at(tr.before) === at(tr.doc);
 }
 
 // An explicit sort includes dragged tasks. Ordinary plan edits preserve them.
@@ -100,9 +143,12 @@ export function taskOrder(doc: Node, pos: number, updated?: Node) {
   for (let i = start; i < end; i++) {
     const row = ordered[i];
     const text = row.list ? row.node.firstChild : row.node;
-    const task = text?.type.name === 'paragraph' && text.textContent.trim() &&
-      !text.content.content.some(child => child.type.name === 'image');
-    if (!task) { slot = slots.length; continue; }
+    if (!text || !isTask(row)) {
+      // Explicit sorting spans blank lines in this section. Leave those
+      // lines in place and preserve the existing grouping for auto-sort.
+      if (updated || !text?.isTextblock || text.content.size) slot = slots.length;
+      continue;
+    }
     if (text.attrs.manual) continue;
     slots.push(i);
     if (row.priority) {

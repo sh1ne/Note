@@ -200,8 +200,6 @@ export function useTextTap(editor: Editor | null) {
       if (pos < 0 || !view.state.doc.resolve(pos).parent.inlineContent) return;
       event.preventDefault();
       place(view, TextSelection.create(view.state.doc, pos));
-      // preventDefault suppresses the native click on this precise tap.
-      text.parentElement?.dispatchEvent(new Event('noter-text-tap', { bubbles: true }));
     };
     const cancel = () => {
       start = undefined;
