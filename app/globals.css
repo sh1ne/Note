@@ -413,7 +413,8 @@ body:has(.editor-shell) {
 .writing-surface {
   --grip-width: 24px;
   --rank-width: 20px;
-  --time-width: 34px;
+  --badge-width: 34px;
+  --time-width: var(--badge-width);
   --badge-gap: 4px;
   position: relative;
   padding-right: var(--grip-width);
@@ -515,10 +516,10 @@ body:has(.editor-shell) {
   padding-right: calc(var(--rank-space, 0px) + var(--time-space, 0px) + var(--between, 0px) + var(--badge-gap));
   overflow-wrap: anywhere;
 }
+.line-badges, .line-controls .sort-section { right: calc(var(--grip-width) - 1px); }
 .line-badges {
   position: absolute;
   top: 0;
-  right: calc(var(--grip-width) - 1px);
   display: inline-flex;
   direction: ltr;
   gap: var(--badge-gap);
@@ -581,10 +582,13 @@ body:has(.editor-shell) {
   font-weight: 700;
 }
 .rank-badge { width: var(--rank-width); }
-.tiptap .sortable-heading { padding-right: 52px; overflow-wrap: anywhere; }
+.tiptap .sortable-heading {
+  padding-right: calc(var(--badge-width) + var(--badge-gap));
+  overflow-wrap: anywhere;
+}
 .line-controls .sort-section {
-  right: var(--grip-width);
-  width: 50px;
+  width: calc(var(--badge-width) + var(--badge-gap));
+  justify-content: flex-end;
   touch-action: manipulation;
   cursor: pointer;
   color: #78e1c4;
@@ -594,9 +598,9 @@ body:has(.editor-shell) {
 }
 [data-theme="light"] .line-controls .sort-section { color: #096148; }
 .sort-section span {
-  line-height: 1.45;
+  width: var(--badge-width);
+  line-height: 20px;
   border-radius: 6px;
-  padding-inline: 8px;
   background: color-mix(in srgb, currentColor 13%, transparent);
 }
 .line-controls .sort-section:active span { background: #78e1c4; color: #082920; }
