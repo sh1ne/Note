@@ -16,7 +16,9 @@ export function applyPlan(editor: Editor, row: PlanTarget, priority: number, min
     return;
   const text = node.isTextblock ? node : node.firstChild;
   if (!text?.isTextblock) return;
-  const updated = text.type.create({ ...text.attrs, priority: priority || null, minutes: minutes || null },
+  const previous = details(node);
+  if (previous.priority === priority && previous.minutes === minutes) return;
+  const updated = text.type.create({ ...text.attrs, manual: false, priority: priority || null, minutes: minutes || null },
     text.content, text.marks);
   const item = node.isTextblock ? updated : node.copy(node.content.replaceChild(0, updated));
   const { fragment, landing: newPos } = taskOrder(doc, pos, item);

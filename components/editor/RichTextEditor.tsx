@@ -30,7 +30,8 @@ interface RichTextEditorProps {
   content: string;
   onChange: (content: string, plainText: string) => void;
   placeholder?: string;
-  onEditorReady?: (editor: any) => void;
+  photoButton: React.ReactNode;
+  onEditorReady?: (editor: Editor) => void;
   onPhoto: (file: File) => Promise<void>;
 }
 
@@ -40,6 +41,7 @@ export default function RichTextEditor({
   placeholder = 'Start writing...',
   onEditorReady,
   onPhoto,
+  photoButton,
 }: RichTextEditorProps) {
 
   
@@ -153,7 +155,7 @@ export default function RichTextEditor({
 
   return (
     <div className="editor-document w-full max-w-4xl mx-auto bg-bg-primary text-text-primary" data-content-font-size>
-      <EditorToolbar editor={editor} />
+      <EditorToolbar editor={editor} photoButton={photoButton} />
       <PhotoViewer editor={editor} />
       <div className="editor-scroll">
         <div className="writing-surface pt-3 pl-[3px]">
@@ -274,7 +276,7 @@ const tools = [
 ] as const;
 const alignments = ['Left', 'Center', 'Right'] as const;
 
-function EditorToolbar({ editor }: { editor: Editor }) {
+function EditorToolbar({ editor, photoButton }: { editor: Editor; photoButton: React.ReactNode }) {
   // Read both the current selection and the marks queued at a collapsed caret.
   const pressed = useEditorState({
     editor,
@@ -319,6 +321,7 @@ function EditorToolbar({ editor }: { editor: Editor }) {
           </svg>
         </button>
       ))}
+      {photoButton}
     </div>
   );
 }

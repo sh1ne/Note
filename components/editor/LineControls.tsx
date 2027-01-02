@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Editor } from '@tiptap/react';
 import type { Node } from '@tiptap/pm/model';
 import { Selection, TextSelection, type Transaction } from '@tiptap/pm/state';
-import { taskLists as lists } from './taskOrder';
+import { moveRow, taskLists as lists } from './taskOrder';
 import { copyLineText } from './lineCopy';
 import LinePlan, { applyPlan, type PlanTarget } from './LinePlan';
 import { details, duration, estimates, justTyping, timeAfterDrag } from './taskFields';
@@ -68,12 +68,11 @@ function change(editor: Editor, doc: Node, row: Row, next?: Row) {
   const tr = closeHistory(editor.state.tr);
   let landing: number | undefined;
   if (next) {
-    if (row.group !== next.group || row.pos === next.pos) return;
-    const down = next.pos > row.pos;
-    const dest = down ? next.pos + next.node.nodeSize - row.node.nodeSize : next.pos;
-    landing = dest;
-    tr.delete(row.pos, row.pos + row.node.nodeSize).insert(dest, row.node);
-    tr.setSelection(Selection.near(tr.doc.resolve(dest + 1)));
+    const move = moveRow(doc, row.pos, next.pos);
+    if (!move || !doc.type.validContent(move.fragment)) return;
+    landing = move.landing;
+    tr.replaceWith(0, doc.content.size, move.fragment);
+    tr.setSelection(Selection.near(tr.doc.resolve(landing + (row.group < 0 ? 1 : 2))));
   } else {
     if (!row.removable) return;
     // Deleting the final item removes its wrapper. A document always has
@@ -237,7 +236,7 @@ export default function LineControls({ editor }: { editor: Editor }) {
         ? details(row.node).minutes : undefined;
       if (e.pointerType === 'touch' && estimate === undefined) hold(row);
       drag = { id: e.pointerId, doc: editor.state.doc, row, target: row, estimate,
-        peers: latest.filter(r => r.group === row.group), start: e.clientY, y: e.clientY, moved: false };
+        peers: latest, start: e.clientY, y: e.clientY, moved: false };
     }
     function move(e: PointerEvent) {
       if (!drag || drag.id !== e.pointerId) return;
@@ -288,7 +287,7 @@ export default function LineControls({ editor }: { editor: Editor }) {
       const row = latest[Number(button.dataset.lineIndex)];
       if (!row) return;
       if (e.key === 'Enter' || e.key === ' ') return showPlan(row);
-      const peers = latest.filter(r => r.group === row.group);
+      const peers = latest;
       const next = peers[peers.indexOf(row) + (e.key === 'ArrowUp' ? -1 : 1)];
       if (e.key === 'Delete') change(editor, editor.state.doc, row);
       else if (next) change(editor, editor.state.doc, row, next);

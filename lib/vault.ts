@@ -25,7 +25,11 @@ export function as64(bytes: Uint8Array) {
   return btoa(binary);
 }
 export function bytes64(value: string) {
-  return Uint8Array.from(atob(value), (c) => c.charCodeAt(0));
+  // Avoid a temporary array of millions of one-character strings on iOS.
+  const raw = atob(value);
+  const bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  return bytes;
 }
 function sealWith(key: Uint8Array, label: string, bytes: Uint8Array) {
   const nonce = crypto.getRandomValues(new Uint8Array(12));

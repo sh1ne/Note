@@ -16,8 +16,13 @@ type History = {
   verification?: 'reading' | 'verified' | 'behind' | 'unavailable';
 };
 const initial: History = { versions: [], message: 'Waiting for Firebase' };
-const backupLimit = 24 * 1024 * 1024;
-const tooLarge = 'Backup exceeds 24 MiB. Automatic backups have stopped. Save an encrypted copy below.';
+const MiB = 1024 * 1024;
+const partSize = 20 * MiB;
+const backupLimit = 2 * partSize;
+export const backupSize = (bytes: number) =>
+  (bytes < MiB ? Math.max(1, Math.ceil(bytes / 1024)) + ' KiB' : (bytes / MiB).toFixed(2) + ' MiB') +
+  ' of ' + backupLimit / MiB + ' MiB';
+const tooLarge = 'Backup exceeds 40 MiB. Automatic backups have stopped. Save an encrypted copy below.';
 // Allow a full backup attempt before a non-trusted session's five-minute lock.
 const interval = 3 * 60_000;
 const overdueAfter = 10 * 60_000;
@@ -127,13 +132,45 @@ export async function completeBackup(uid: string, signal: AbortSignal) {
   return copy.body;
 }
 
+// Keep small backups as one ordinary, independently readable JSON file.
+// For larger files, send opaque segments and compare each returned KV read
+// before committing the dated entry. No note text or key leaves the device.
+async function stageArchive(uid: string, body: string, revision: string, hash: string, signal: AbortSignal) {
+  const field = '"box":"';
+  const start = body.indexOf(field);
+  if (start < 0) throw Error('Missing encrypted data');
+  const head = body.slice(0, start + field.length + 81);
+  const parts: string[] = [];
+  for (let offset = head.length; offset < body.length; offset += partSize) {
+    const part = body.slice(offset, offset + partSize);
+    const response = await ownerRequest(uid, '/api/backup?part', signal, {
+      method: 'POST', body: part, revision,
+    });
+    const id = response.headers.get('X-Noter-Part');
+    if (response.status !== 201 || !id || (await response.text()) !== part)
+      throw Error('Backup segment could not be confirmed');
+    parts.push(id);
+  }
+  return JSON.stringify({ ...JSON.parse(head + '"}'), parts, sha: hash, headSha: await sha(head), bytes: body.length });
+}
+
+function addVersion(versions: Version[], saved: Version) {
+  const rest = versions.filter(v => v.id !== saved.id);
+  if (rest[0]?.revision === saved.revision) rest.shift();
+  return [saved, ...rest].slice(0, 20);
+}
+
 async function upload(uid: string, copy: { body: string; revision: string }, signal: AbortSignal) {
   if (copy.body.length > backupLimit) throw Error(tooLarge);
-  const response = await request(uid, '', signal, copy.body, copy.revision);
+  const hash = await sha(copy.body);
+  const payload = copy.body.length > 2 * MiB
+    ? await stageArchive(uid, copy.body, copy.revision, hash, signal)
+    : copy.body;
+  const response = await request(uid, '', signal, payload, copy.revision);
   const saved: Version = await response.json();
   if (!saved.id || saved.revision !== copy.revision) throw Error('Invalid receipt');
   if (response.status === 201) {
-    if (saved.sha !== (await sha(copy.body))) throw Error('Backup not verified');
+    if (saved.sha !== hash || saved.bytes !== copy.body.length) throw Error('Backup not verified');
   } else {
     // A second device may have used a different random encryption nonce.
     inspectArchive(uid, await verifiedDownload(uid, saved, signal));
@@ -229,7 +266,7 @@ export function useAutomaticBackup(uid: string, fresh: boolean, notes: Note[] | 
         if (copy) {
           setHistory({ versions, message: 'Backing up…' });
           const saved = await upload(uid, copy, signal);
-          versions = [saved, ...versions.filter((v) => v.id !== saved.id)].slice(0, 20);
+          versions = addVersion(versions, saved);
           next = performance.now() + interval;
         } else {
           // Coalesce duplicate listener and focus events without extending
@@ -318,7 +355,7 @@ export function useAutomaticBackup(uid: string, fresh: boolean, notes: Note[] | 
         const saved = await upload(uid, before, signal);
         // Require a readable, authenticated safety copy before changing notes.
         inspectArchive(uid, await verifiedDownload(uid, saved, signal));
-        versions = [saved, ...versions.filter((v) => v.id !== saved.id)].slice(0, 20);
+        versions = addVersion(versions, saved);
         setHistory({ versions, message: '' });
         await applyArchive(uid, target, before, signal);
         coverage.mark();

@@ -49,6 +49,11 @@ export const TaskFields = Extension.create({
   name: 'taskFields',
   addGlobalAttributes() {
     return [{ types: ['paragraph', 'heading'], attributes: {
+      manual: {
+        default: false, keepOnSplit: false,
+        parseHTML: (el: HTMLElement) => el.getAttribute('data-manual') === '1',
+        renderHTML: (attrs: { manual?: boolean }) => attrs.manual ? { 'data-manual': '1' } : {},
+      },
       priority: field('priority', priorities), minutes: field('minutes', estimates),
     }}];
   },
@@ -69,10 +74,10 @@ export const TaskFields = Extension.create({
             'from' in step && 'to' in step && step.from === step.to && step.from === old.pos));
         after.doc.descendants((node, pos) => {
           if (!node.isTextblock) return;
-          if ((node.attrs.priority || node.attrs.minutes) &&
+          if ((node.attrs.priority || node.attrs.minutes || node.attrs.manual) &&
               (!node.textContent.trim() || (split && pos === next.before() &&
                node.attrs.priority === old.parent.attrs.priority && node.attrs.minutes === old.parent.attrs.minutes)))
-            tr.setNodeMarkup(pos, undefined, { ...node.attrs, priority: null, minutes: null });
+            tr.setNodeMarkup(pos, undefined, { ...node.attrs, priority: null, minutes: null, manual: false });
           return false;
         });
         return tr.docChanged ? tr.setMeta('taskCleanup', true) : null;

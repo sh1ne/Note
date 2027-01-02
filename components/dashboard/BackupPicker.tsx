@@ -2,7 +2,7 @@
 
 import { useRef, useState } from 'react';
 import { useBook } from './Book';
-import type { Version } from '@/lib/firebase/automaticBackup';
+import { backupSize, type Version } from '@/lib/firebase/automaticBackup';
 import { RestoreError } from '@/lib/firebase/restore';
 
 const date = (value: string) =>
@@ -55,7 +55,7 @@ export default function BackupPicker({
   return (
     <>
       {history.backupPercent >= 80 && <p className="text-sm font-medium text-amber-700 dark:text-amber-300">
-        Latest backup uses {history.backupPercent}% of 24 MiB. Photos count toward this limit.
+        Latest backup uses {history.backupPercent}% of 40 MiB. Photos count toward this limit.
         Pause new photos and save an encrypted copy. Existing backups remain available.
       </p>}
       {history.overdue && !history.failed && history.verification !== 'behind' && (
@@ -93,7 +93,10 @@ export default function BackupPicker({
             {history.verification === 'unavailable' &&
               <p role="alert">Couldn’t verify this backup. Wait a minute and try again.</p>}
           </>}
-          <p className="text-text-secondary pb-1">Restore from</p>
+          <div className="flex flex-wrap items-center justify-between gap-x-2 text-text-secondary pb-1">
+            <span>Restore from</span>
+            {history.versions[0]?.bytes && <span className="text-xs">Latest · {backupSize(history.versions[0].bytes)}</span>}
+          </div>
           <div className="max-h-[40dvh] overflow-auto">
             {history.versions.map((v) => (
               <button

@@ -3,7 +3,7 @@ import { details } from './taskFields';
 
 export const taskLists = new Set(['bulletList', 'orderedList', 'taskList']);
 
-type Row = { node: Node; list?: Node; priority: number; minutes: number };
+type Row = { pos: number; node: Node; list?: Node; priority: number; minutes: number };
 
 // Only a standalone label starts a section. Formatting a word inside a task,
 // bold list items and tasks with an explicit plan must not split the list.
@@ -16,55 +16,85 @@ function title({node, list, priority, minutes}: Row) {
     !child.textContent.trim() || child.marks.some(mark => ['bold', 'underline'].includes(mark.type.name)));
 }
 
-// Sorting is triggered only by editing a plan. Never re-sort other sections,
-// even if the user has manually reordered them since their last plan change.
-export function taskOrder(doc: Node, pos: number, updated: Node) {
+function rows(doc: Node) {
   const ordered: Row[] = [];
-  let target = -1;
-  function add(original: Node, at: number, list?: Node) {
-    if (at === pos) target = ordered.length;
-    const node = at === pos ? updated : original;
-    ordered.push({ node, list, ...details(node) });
+  function add(node: Node, pos: number, list?: Node) {
+    ordered.push({ pos, node, list, ...details(node) });
   }
   doc.forEach((block, at) => {
     if (taskLists.has(block.type.name)) {
       block.forEach((item, offset) => add(item, at + 1 + offset, block));
     } else add(block, at);
   });
+  return ordered;
+}
+
+// User placement wins until that task's plan changes. Adjacent lists of
+// the same type adopt the moved item, including the destination numbering.
+export function moveRow(doc: Node, from: number, to: number) {
+  const ordered = rows(doc);
+  const source = ordered.findIndex(r => r.pos === from);
+  const dest = ordered.findIndex(r => r.pos === to);
+  if (source < 0 || dest < 0 || source === dest) return;
+  const [row] = ordered.splice(source, 1);
+  const text = row.list ? row.node.firstChild : row.node;
+  if (text?.type.name === 'paragraph' && (row.priority || row.minutes)) {
+    const updated = text.type.create({ ...text.attrs, manual: true }, text.content, text.marks);
+    row.node = row.list ? row.node.copy(row.node.content.replaceChild(0, updated)) : updated;
+  }
+  if (row.list) {
+    const adjacent = [ordered[dest], ordered[dest - 1]].find(r => r?.list?.type === row.list?.type);
+    // If the item starts a separate list, don't continue numbering across a title.
+    row.list = adjacent?.list ?? row.list.type.create(row.list.attrs, row.node, row.list.marks);
+  }
+  ordered.splice(dest, 0, row);
+  return rebuild(ordered, row.node);
+}
+
+// Only a changed plan triggers a sort, scoped to the edited section.
+export function taskOrder(doc: Node, pos: number, updated: Node) {
+  const ordered = rows(doc);
+  const target = ordered.findIndex(r => r.pos === pos);
   if (target < 0) throw Error('Invalid task position');
+  ordered[target] = { ...ordered[target], node: updated, ...details(updated) };
   let start = target, end = target;
   if (!title(ordered[target])) {
     while (start > 0 && !title(ordered[start - 1])) start--;
     while (end < ordered.length && !title(ordered[end])) end++;
   }
 
-  // Preserve blank lines and photos. Each run contributes its first N slots
-  // for N ranked tasks, as before, but ranks never cross a title.
+  // Keep blank lines, pictures and manually placed tasks in their slots.
   const ranked: Row[] = [], other: Row[] = [];
-  const slots = new Set<number>();
-  let slot = start;
+  const slots: number[] = [];
+  const destinations = new Set<number>();
+  let slot = 0;
   for (let i = start; i < end; i++) {
     const row = ordered[i];
     const text = row.list ? row.node.firstChild : row.node;
     const task = text?.type.name === 'paragraph' && text.textContent.trim() &&
       !text.content.content.some(child => child.type.name === 'image');
-    if (!task) {
-      other.push(row);
-      slot = i + 1;
-    } else if (row.priority) {
+    if (!task) { slot = slots.length; continue; }
+    if (text.attrs.manual) continue;
+    slots.push(i);
+    if (row.priority) {
       ranked.push(row);
-      slots.add(slot++);
+      destinations.add(slots[slot++]);
     } else other.push(row);
   }
   ranked.sort((a, b) => b.priority - a.priority ||
     (a.minutes || Number.MAX_SAFE_INTEGER) - (b.minutes || Number.MAX_SAFE_INTEGER));
 
   let rank = 0, plain = 0;
-  for (let i = start; i < end; i++) {
+  for (const i of slots) {
     const wrapper = ordered[i].list;
-    const row = slots.has(i) ? ranked[rank++] : other[plain++];
+    const row = destinations.has(i) ? ranked[rank++] : other[plain++];
     ordered[i] = wrapper && row.list?.type === wrapper.type ? { ...row, list: wrapper } : row;
   }
+  if (rank !== ranked.length || plain !== other.length) throw Error('Invalid task order');
+  return rebuild(ordered, updated);
+}
+
+function rebuild(ordered: Row[], updated: Node) {
   const blocks: Node[] = [];
   const numbering = new Map<Node, number>();
   let landing = -1, offset = 0;
@@ -95,6 +125,6 @@ export function taskOrder(doc: Node, pos: number, updated: Node) {
       numbering.set(list, start + items.length);
     } else blocks.push(list.copy(content));
   }
-  if (rank !== ranked.length || plain !== other.length || landing < 0) throw Error('Invalid task order');
+  if (landing < 0) throw Error('Invalid task order');
   return { fragment: Fragment.fromArray(blocks), landing };
 }

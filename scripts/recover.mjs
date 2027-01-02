@@ -21,7 +21,11 @@ const keys = JSON.parse(read('list', '--prefix', 'v1/'))
 if (!keys.length) throw Error('No dated Noter archives found. Check the Cloudflare namespace.');
 if (new Set(keys.map(k => k.name.split('/')[1])).size !== 1) throw Error('Multiple owners found. Stop and check the namespace.');
 const version = keys[0];
-const raw = read('get', version.name).trim();
+let raw = read('get', version.name).trim();
+for (const part of version.metadata.parts ?? []) {
+  if (!/^[a-f0-9-]{36}$/.test(part)) throw Error('Invalid backup segment.');
+  raw += read('get', version.name.slice(0, -36) + 'part-' + part).trim();
+}
 if (createHash('sha256').update(raw).digest('hex') !== version.metadata.sha)
   throw Error('The archive failed its integrity check. Nothing saved.');
 const file = JSON.parse(raw);

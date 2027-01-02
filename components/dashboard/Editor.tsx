@@ -21,7 +21,7 @@ import { useNote } from '@/hooks/useNote';
 import { sameVersion } from '@/lib/utils/localStorage';
 import { useTabs } from '@/hooks/useTabs';
 import { useTabNavigation } from '@/hooks/useTabNavigation';
-import { findNoteTab, newNote, notePath } from '@/lib/utils/noteHelpers';
+import { findNoteTab, focusCreatedNote, newNote, notePath } from '@/lib/utils/noteHelpers';
 import { transfer } from '@/lib/firebase/transfer';
 import { syncNow } from '@/lib/firebase/noteSync';
 import { selectedText } from '@/components/editor/selectedText';
@@ -169,6 +169,92 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
       setUploads(n => n - 1);
     }
   }
+  function choosePhoto() {
+    if (!editor || !user?.uid || !initialNote?.id) return;
+
+    if (!navigator.onLine) {
+      setToast({ message: 'Connect to the internet to upload an image.', type: 'info' });
+      return;
+    }
+    // Create file input element
+    const fileInput = document.createElement('input');
+    fileInput.type = 'file';
+    fileInput.accept = 'image/*';
+    fileInput.style.display = 'none';
+
+    // Handle file selection
+    fileInput.onchange = async () => {
+      const file = fileInput.files?.[0];
+      if (!file || !file.type.startsWith('image/')) {
+        // Clean up
+        fileInput.remove();
+        return;
+      }
+
+      // Show resize dialog before uploading
+      const selectedSize = await new Promise<string | null>((resolve) => {
+        const dialog = document.createElement('div');
+        dialog.className = 'fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm';
+        dialog.setAttribute('role', 'dialog');
+        dialog.innerHTML = `
+          <div class="bg-bg-secondary border border-bg-primary rounded-lg p-6 max-w-sm w-full mx-4">
+            <h3 class="text-lg font-semibold text-text-primary mb-4">Choose Image Size</h3>
+            <div class="flex flex-col gap-2 mb-4">
+              <button class="px-4 py-2 bg-bg-primary text-text-primary rounded hover:bg-bg-secondary border border-bg-secondary text-left" data-size="100px">Small (100px)</button>
+              <button class="px-4 py-2 bg-bg-primary text-text-primary rounded hover:bg-bg-secondary border border-bg-secondary text-left" data-size="150px">Medium (150px)</button>
+              <button class="px-4 py-2 bg-bg-primary text-text-primary rounded hover:bg-bg-secondary border border-bg-secondary text-left" data-size="300px">Large (300px)</button>
+              <button class="px-4 py-2 bg-bg-primary text-text-primary rounded hover:bg-bg-secondary border border-bg-secondary text-left" data-size="auto">Original Size</button>
+            </div>
+            <button class="w-full px-4 py-2 bg-bg-primary text-text-primary rounded hover:bg-bg-secondary border border-bg-secondary" data-cancel>Cancel</button>
+          </div>
+        `;
+        document.body.appendChild(dialog);
+
+        dialog.querySelectorAll('button[data-size]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const size = (btn as HTMLElement).dataset.size;
+            document.body.removeChild(dialog);
+            resolve(size || null);
+          });
+        });
+
+        dialog.querySelector('button[data-cancel]')?.addEventListener('click', () => {
+          document.body.removeChild(dialog);
+          resolve(null);
+        });
+      });
+
+      if (!selectedSize) {
+        fileInput.remove();
+        return;
+      }
+
+      fileInput.remove();
+      await addPhoto(file, selectedSize);
+    };
+
+    // Handle cancellation
+    fileInput.oncancel = () => {
+      fileInput.remove();
+    };
+
+    // Add to DOM, trigger click, then remove
+    document.body.appendChild(fileInput);
+    fileInput.click();
+  }
+  function photoButton(compact: boolean) {
+    return (
+      <button type="button" onClick={choosePhoto} disabled={!editor || !user?.uid}
+        className={compact ? 'toolbar-photo' : 'p-2 text-blue-400 hover:text-blue-300 hover:bg-bg-secondary rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed'}
+        title="Insert Image (Images only)" aria-label={compact ? 'Add picture' : 'Insert Image'}>
+        <svg width={compact ? 19 : 24} height={compact ? 19 : 24} aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+          <circle cx="8.5" cy="8.5" r="1.5"/>
+          <polyline points="21 15 16 10 5 21"/>
+        </svg>
+      </button>
+    );
+  }
   const findRef = useRef<HTMLInputElement>(null);
   function closePanels() {
     CSS.highlights?.delete('sending-text');
@@ -224,8 +310,8 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
     if (tab && tab.id !== activeTabId && await saveNote() && location.href === origin) navigateToTab(tab);
   };
   const handleCreateNote = async () => {
-    if (!canLeave() || !user || !await saveNote()) return;
-    try { await newNote(notebookSlug, notebookId, user.uid); }
+    if (!canLeave() || !user) return;
+    try { await newNote(notebookSlug, notebookId, user.uid, saveNote); }
     catch { setToast({message: 'Could not save a new note on this device.', type: 'error'}); }
   };
   const handleBack = async () => { if (canLeave() && await saveNote()) router.back(); };
@@ -290,93 +376,7 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
               : <SyncStatus status={feedback} />}
           </div>
           <div className="flex items-center">
-            {/* Image Upload Button */}
-            <button
-              onClick={async (e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                if (!editor || !user?.uid || !initialNote?.id) return;
-
-                if (!navigator.onLine) {
-                  setToast({ message: 'Connect to the internet to upload an image.', type: 'info' });
-                  return;
-                }
-                // Create file input element
-                const fileInput = document.createElement('input');
-                fileInput.type = 'file';
-                fileInput.accept = 'image/*';
-                fileInput.style.display = 'none';
-
-                // Handle file selection
-                fileInput.onchange = async (event: any) => {
-                  const file = (event.target as HTMLInputElement).files?.[0];
-                  if (!file || !file.type.startsWith('image/')) {
-                    // Clean up
-                    fileInput.remove();
-                    return;
-                  }
-
-                  // Show resize dialog before uploading
-                  const selectedSize = await new Promise<string | null>((resolve) => {
-                    const dialog = document.createElement('div');
-                    dialog.className = 'fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm';
-                    dialog.innerHTML = `
-                      <div class="bg-bg-secondary border border-bg-primary rounded-lg p-6 max-w-sm w-full mx-4">
-                        <h3 class="text-lg font-semibold text-text-primary mb-4">Choose Image Size</h3>
-                        <div class="flex flex-col gap-2 mb-4">
-                          <button class="px-4 py-2 bg-bg-primary text-text-primary rounded hover:bg-bg-secondary border border-bg-secondary text-left" data-size="100px">Small (100px)</button>
-                          <button class="px-4 py-2 bg-bg-primary text-text-primary rounded hover:bg-bg-secondary border border-bg-secondary text-left" data-size="150px">Medium (150px)</button>
-                          <button class="px-4 py-2 bg-bg-primary text-text-primary rounded hover:bg-bg-secondary border border-bg-secondary text-left" data-size="300px">Large (300px)</button>
-                          <button class="px-4 py-2 bg-bg-primary text-text-primary rounded hover:bg-bg-secondary border border-bg-secondary text-left" data-size="auto">Original Size</button>
-                        </div>
-                        <button class="w-full px-4 py-2 bg-bg-primary text-text-primary rounded hover:bg-bg-secondary border border-bg-secondary" data-cancel>Cancel</button>
-                      </div>
-                    `;
-                    document.body.appendChild(dialog);
-
-                    dialog.querySelectorAll('button[data-size]').forEach((btn) => {
-                      btn.addEventListener('click', () => {
-                        const size = (btn as HTMLElement).dataset.size;
-                        document.body.removeChild(dialog);
-                        resolve(size || null);
-                      });
-                    });
-
-                    dialog.querySelector('button[data-cancel]')?.addEventListener('click', () => {
-                      document.body.removeChild(dialog);
-                      resolve(null);
-                    });
-                  });
-
-                  if (!selectedSize) {
-                    fileInput.remove();
-                    return;
-                  }
-
-                  fileInput.remove();
-                  await addPhoto(file, selectedSize);
-                };
-
-                // Handle cancellation
-                fileInput.oncancel = () => {
-                  fileInput.remove();
-                };
-
-                // Add to DOM, trigger click, then remove
-                document.body.appendChild(fileInput);
-                fileInput.click();
-              }}
-              disabled={!editor || !user?.uid || !initialNote?.id}
-              className="p-2 text-blue-400 hover:text-blue-300 hover:bg-bg-secondary rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-              title="Insert Image (Images only)"
-              aria-label="Insert Image"
-            >
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
-                <circle cx="8.5" cy="8.5" r="1.5"/>
-                <polyline points="21 15 16 10 5 21"/>
-              </svg>
-            </button>
+            {photoButton(false)}
             <div className="relative" >
               <button
                 aria-expanded={showShareMenu} onMouseDown={e => e.preventDefault()} onClick={toggleShare}
@@ -587,12 +587,14 @@ function Editor({ initialNote, notebookSlug }: {initialNote: Note; notebookSlug:
       {/* Editor */}
       <RichTextEditor
         onPhoto={addPhoto}
+        photoButton={photoButton(true)}
         content={content}
         onChange={handleContentChange}
         placeholder="Start writing..."
         onEditorReady={(ed) => {
           setEditor(ed);
           setEditorState(ed);
+          focusCreatedNote(note.id, ed);
         }}
       />
 

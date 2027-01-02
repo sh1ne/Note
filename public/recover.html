@@ -32,7 +32,11 @@ function clearNotes(){
 }
 el('lock').onclick=()=>{clearNotes();location.reload()};
 addEventListener('pagehide',clearNotes);
-const bytes=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+function bytes(s){
+  const raw=atob(s),out=new Uint8Array(raw.length);
+  for(let i=0;i<raw.length;i++)out[i]=raw.charCodeAt(i);
+  return out;
+}
 el('reader').onsubmit=async event=>{
   event.preventDefault();
   const phrase=el('phrase').value;el('phrase').value='';el('read').disabled=true;

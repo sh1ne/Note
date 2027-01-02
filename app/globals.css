@@ -380,11 +380,11 @@ body:has(.editor-shell) {
   background: #086952;
   color: #fff;
 }
-@media (max-width: 339px) {
+.editor-toolbar button.toolbar-photo { color: #60a5fa; margin-left: auto; }
+[data-theme="light"] .editor-toolbar button.toolbar-photo { color: #1565c0; }
+@media (max-width: 409px) {
   .editor-toolbar { gap: 0; padding-inline: 0; }
-}
-@media (min-width: 340px) and (max-width: 374px) {
-  .editor-toolbar { gap: 1px; padding-inline: 4px; }
+  .editor-toolbar button { min-width: 0; flex: 1 1 0; }
 }
 .photo-preview[open] {
   display: flex;

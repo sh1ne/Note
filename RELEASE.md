@@ -43,6 +43,12 @@ The live site is [Noter](https://noter.ryankrajniak.com/) with [Now](https://not
 - [x] Confirm only the edited section reorders, even if another has a custom drag order.
 - [x] Check 80% warnings using encrypted text and simulated backup size metadata. Confirm warnings clear below the threshold in the isolated project.
 
+- [x] Check the new note body receives focus and both picture buttons fit on phone screens.
+- [x] Move prioritized numbered tasks across titles, undo and redo, reopen, then change another priority to check the manual position.
+- [x] Check 40 MiB and over-limit uploads, failed publication, missing pieces, repeated versions and older encrypted backups.
+- [x] Owner confirmed trusted unlock, both saved passphrases and the restore drill on phone and computer.
+- [ ] Check keyboard presentation after tapping + on a physical iPhone.
+
 ## Acceptance
 
 - [ ] Use only disposable content until these checks pass. Create the passphrase once, save it safely, then sign in and unlock on each additional device.

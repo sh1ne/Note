@@ -1819,7 +1819,100 @@ def titled_sections(p,browser):
     print('PASS',browser,'titles bound numbered, dash, plain and bullet tasks with stable times, Undo, Redo and reopening')
 
 
+
+def manual_order_and_focus(p,browser):
+    import base64
+    p.bring_to_front()
+    tab(p,'Now')
+    expect(p.locator('h1')).to_have_text('Now')
+    p.locator('.nav-create').tap()
+    area=p.locator('.tiptap')
+    expect(area).to_be_focused()
+    p.keyboard.type('From plus')
+    expect(area).to_have_text('From plus')
+    synced(p)
+    expect(p.locator('textarea[data-creating]')).to_have_count(0)
+    bar=p.locator('.editor-toolbar')
+    for width in [320,375,390,402,768]:
+        p.set_viewport_size({'width':width,'height':874})
+        p.wait_for_function('w=>innerWidth===w',arg=width)
+        p.evaluate('()=>new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(ok)))')
+        dims=bar.evaluate("""el=>[el.scrollWidth,el.clientWidth,
+          el.lastElementChild.getAttribute('aria-label'),el.lastElementChild.getBoundingClientRect().right,innerWidth]""")
+        assert dims[0]<=dims[1] and dims[2]=='Add picture' and dims[3]<=dims[4]+0.5, dims
+    p.set_viewport_size({'width':402,'height':874})
+    with p.expect_file_chooser() as pick:
+        bar.get_by_role('button',name='Add picture').tap()
+    image=base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=')
+    pick.value.set_files({'name':'photo.png','mimeType':'image/png','buffer':image})
+    p.locator('[data-size="150px"]').tap()
+    photos(p,1)
+    synced(p)
+    print('PASS',browser,'plus autofocus, typing without a tap, photo button and 320 to 768 px toolbar')
+    tab(p,'Scratch')
+    expect(p.locator('h1')).to_have_text('Scratch')
+    area.focus()
+    p.get_by_title('Select All',exact=True).tap()
+    p.keyboard.press('Backspace')
+    area.evaluate("""el=>{
+        const d=new DataTransfer();
+        d.setData('text/html','<p><strong>First</strong></p><ol><li>Wash</li><li>Repair</li></ol>'+
+          '<p><u>Next</u></p><ol><li>Shop</li><li>Call</li></ol><p>Other:</p><p>- Walk</p>');
+        el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:d,bubbles:true,cancelable:true}))
+    }""")
+    rows=area.locator('p')
+    grips=p.locator('[data-line-index]')
+    def plan(i,rank=None):
+        grips.nth(i).tap()
+        sheet=p.get_by_role('dialog',name='Line details')
+        if rank: sheet.get_by_role('button',name='Priority '+str(rank),exact=True).tap()
+        sheet.get_by_role('button',name='Done').tap()
+        expect(sheet).to_have_count(0)
+    def move(i,j):
+        box=grips.nth(i).locator('svg').bounding_box()
+        y=rows.nth(j).bounding_box()
+        x=round(box['x']+box['width']/2)
+        drag(p,browser,(x,round(box['y']+box['height']/2)),(x,round(y['y']+y['height']*(0.78 if j>i else 0.22))))
+    orig=['First','Wash','Repair','Next','Shop','Call','Other:','- Walk']
+    expect(rows).to_have_text(orig)
+    plan(2,10)
+    expect(rows).to_have_text(['First','Repair','Wash',*orig[3:]])
+    move(1,2)
+    expect(rows).to_have_text(orig)
+    plan(2)
+    expect(rows).to_have_text(orig)
+    move(2,4)
+    result=['First','Wash','Next','Shop','Repair','Call','Other:','- Walk']
+    expect(rows).to_have_text(result)
+    expect(area.locator('ol')).to_have_count(2)
+    expect(rows.nth(4)).to_have_attribute('data-priority','10')
+    p.get_by_title('Undo',exact=True).tap()
+    expect(rows).to_have_text(orig)
+    p.get_by_title('Redo',exact=True).tap()
+    expect(rows).to_have_text(result)
+    plan(5,7)
+    after=['First','Wash','Next','Call','Repair','Shop','Other:','- Walk']
+    expect(rows).to_have_text(after)
+    synced(p)
+    tab(p,'Now')
+    expect(p.locator('h1')).to_have_text('Now')
+    tab(p,'Scratch')
+    expect(rows).to_have_text(after)
+    expect(rows.nth(4)).to_have_attribute('data-manual','1')
+    plan(4,9)
+    expect(rows).to_have_text(['First','Wash','Next','Repair','Call','Shop','Other:','- Walk'])
+    move(3,6)
+    expect(rows).to_have_text(['First','Wash','Next','Call','Shop','Other:','Repair','- Walk'])
+    expect(area.locator('ol')).to_have_count(3)
+    move(6,3)
+    expect(rows).to_have_text(['First','Wash','Next','Repair','Call','Shop','Other:','- Walk'])
+    expect(area.locator('ol')).to_have_count(2)
+    synced(p)
+    print('PASS',browser,'manual placement, cross-title reordering, numbering, undo, reopen and return to sorting')
+
+
 def plan_lines(p, browser):
+    manual_order_and_focus(p,browser)
     titled_sections(p,browser)
     rows=p.locator('.tiptap > p')
     grips=p.locator('[data-line-index]')

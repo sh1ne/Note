@@ -146,23 +146,23 @@ def drill(p, browser):
 
 def capacity(p):
     # Simulate size metadata on both list reads and new upload receipts. Never upload a
-    # 20 MiB archive or touch a real account to exercise the warning.
+    # 33 MiB archive or touch a real account to exercise the warning.
     def near_limit(route):
         response=route.fetch()
         if not response.ok:
             return route.fulfill(response=response)
         data=response.json()
         rows=data if isinstance(data,list) else [data]
-        if rows: rows[0]['bytes']=20*1024*1024
+        if rows: rows[0]['bytes']=33*1024*1024
         route.fulfill(response=response,json=data)
     p.route('**/api/backup',near_limit)
     p.reload()
     unlock(p)
-    warning=p.get_by_text('Backup 83% full.',exact=False)
+    warning=p.get_by_text('Backup 82% full.',exact=False)
     expect(warning).to_be_visible()
     tab(p,'More')
     p.locator('summary').filter(has_text='Backup').click()
-    expect(p.get_by_text('Latest backup uses 83%',exact=False)).to_be_visible()
+    expect(p.get_by_text('Latest backup uses 82%',exact=False)).to_be_visible()
     p.unroute('**/api/backup',near_limit)
     p.reload()
     unlock(p)

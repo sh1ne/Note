@@ -23,7 +23,7 @@ const claims = {
   exp: 2100000000,
 };
 const token = 'Bearer test.' + Buffer.from(JSON.stringify(claims)).toString('base64url') + '.test';
-const header = { version: 1, check: 'test', salt: 'salt' };
+const header = { version: 1, salt: 'salt', check: 'test' };
 const fixture = { format: 'noter-1', uid, header, box: 'a'.repeat(16) + '.' + 'b'.repeat(64) };
 let broad = false;
 globalThis.fetch = async (url, options) => {
@@ -49,7 +49,12 @@ const env = {
     async put(key, value, { metadata }) {
       if (fail) throw Error('Unavailable');
       assert(!values.has(key));
+      if (value instanceof ReadableStream) value = await new Response(value).text();
       values.set(key, { value, metadata });
+    },
+    async get(key, type) {
+      assert.equal(type, 'stream');
+      return values.has(key) ? new Response(values.get(key).value).body : null;
     },
     async list({ prefix }) {
       assert.equal(prefix, 'v1/fixture/');
@@ -109,6 +114,65 @@ assert.equal((await call('?id=' + versions[0].id)).status, 502);
 console.log(
   'PASS backup rotation, duplicate suppression, failed uploads, corrupt downloads and access checks',
 );
+
+// Split the same encrypted JSON without parsing a huge box in the Worker.
+// Each segment must be read back before an index can become visible.
+fail = false;
+const MiB = 1024 * 1024;
+const keyOf = id => 'v1/fixture/part-' + id;
+const stage = async (text, revision) => {
+  const response = await worker.fetch(new Request('https://example.test/api/backup?part', {
+    method: 'POST', body: text, headers: {
+      Authorization:token, 'Content-Type':'application/json',
+      'Content-Length':String(text.length),'X-Noter-Revision':String(revision).padStart(64,'0'),
+    },
+  }), env);
+  assert.equal(response.status,201);
+  assert.equal(await response.text(),text);
+  return response.headers.get('X-Noter-Part');
+};
+const hashText = async raw => Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(raw))).toString('hex');
+const start = { ...fixture, box: fixture.box.slice(0,81) };
+const first = JSON.stringify(start).slice(0,-2);
+const last = 'C'.repeat(20*MiB-first.length-2) + '"}';
+const other = 'D'.repeat(20*MiB);
+const parts = [await stage(other,101),await stage(last,101)];
+const body = first + other + last;
+const index = { ...start, parts, bytes:body.length, sha:await hashText(body), headSha:await hashText(first) };
+assert.equal(index.bytes,40*MiB);
+assert.deepEqual(await (await call()).json(),versions);
+assert.equal((await call('',index,102)).status,409);
+assert.equal((await call('',{...index,headSha:'wrong'},101)).status,400);
+assert.equal((await call('',{...index,parts:[parts[1],parts[1]]},101)).status,400);
+assert.equal((await call('',{...index,bytes:body.length-1},101)).status,400);
+const extra = await stage(last+'a',101);
+assert.equal((await call('',{...index,parts:[parts[0],extra],bytes:body.length+1},101)).status,413);
+fail=true;
+assert.equal((await call('',index,101)).status,503);
+fail=false;
+assert.deepEqual(await (await call()).json(),versions);
+now.setUTCMinutes(now.getUTCMinutes()+1);
+const committed=await call('',index,101);
+assert.equal(committed.status,201);
+const saved=await committed.json();
+const readPath='?id='+saved.id;
+assert.equal(await (await call(readPath)).text(),body);
+const record=values.get(keyOf(parts[1]));
+values.delete(keyOf(parts[1]));
+assert.equal((await call(readPath)).status,502);
+values.set(keyOf(parts[1]),record);
+const repeated='v1/fixture/'+crypto.randomUUID();
+values.set(repeated,structuredClone(values.get('v1/fixture/'+saved.id)));
+assert.equal((await (await call()).json()).filter(v=>v.revision===saved.revision).length,1);
+values.delete(repeated);
+for(let i=102;i<121;i++) {
+  now.setUTCDate(now.getUTCDate()+1);
+  assert.equal((await call('',fixture,i)).status,201);
+}
+assert(!values.has(keyOf(extra)));
+assert(!values.has(keyOf(parts[0])) && !values.has(keyOf(parts[1])));
+assert.equal(new Set((await (await call()).json()).map(v=>v.at.slice(0,10))).size,14);
+console.log('PASS 40 MiB, over-limit, interrupted and missing parts, duplicate choices, rotation and cleanup');
 
 // The preview shares a KV binding with archives, never keys or read credentials.
 const widgetStore = new Map();
