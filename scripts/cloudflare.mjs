@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { access, copyFile, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -47,6 +48,11 @@ for (const file of ['index.html', 'base/now.html', 'login.html', 'notebook.html'
 const manifest = JSON.parse(await readFile('out/manifest.json', 'utf8'));
 if (manifest.start_url !== '/base/now') throw Error('Unexpected Noter shortcut.');
 console.log('Cloudflare Pages output verified in out/');
+// A cached Home Screen launch must discover a new version even when the old
+// HTML still registers the previous worker URL. Change the worker itself.
+const shell = createHash('sha256').update(await readFile('out/index.html')).digest('hex');
+const worker = await readFile('public/sw.js', 'utf8');
+await writeFile('out/sw.js', worker.replace("const build = '';", `const build = '${shell}';`));
 await copyFile('cloudflare/_worker.js', 'out/_worker.js');
 await writeFile('out/_routes.json', JSON.stringify({version: 1, include: ['/api/backup', '/api/widget'], exclude: []}));
 await import('./widget.mjs');

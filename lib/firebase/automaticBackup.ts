@@ -64,12 +64,44 @@ function watchChanges(uid: string, warn: (value: boolean) => void) {
   };
 }
 
+class TemporaryError extends Error {}
+
+function checkResponse(response: Response) {
+  if (response.status === 413) throw Error(tooLarge);
+  if (response.status === 408 || response.status >= 500)
+    throw new TemporaryError('Cloudflare could not confirm the backup.');
+  if (!response.ok) throw Error('Backup unavailable');
+}
+
+function waitForPart(signal: AbortSignal, delay: number) {
+  signal.throwIfAborted();
+  return new Promise<void>((resolve, reject) => {
+    const abort = () => {
+      clearTimeout(timer);
+      reject(signal.reason);
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', abort);
+      resolve();
+    }, delay);
+    signal.addEventListener('abort', abort, { once: true });
+  });
+}
+
 async function request(uid: string, path: string, signal: AbortSignal, body?: string, revision?: string) {
-  const response = await ownerRequest(uid, `/api/backup${path}`, signal, {
+  const send = () => ownerRequest(uid, `/api/backup${path}`, signal, {
     method: body ? 'POST' : 'GET', body, revision,
   });
-  if (response.status === 413) throw Error(tooLarge);
-  if (!response.ok || !response.headers.get('Content-Type')?.includes('application/json'))
+  let response = await send();
+  // A different KV location can be slow to list a just-verified segment.
+  // Retry only the small index, never re-upload pictures on a 409.
+  for (const delay of [2000, 8000, 20000, 35000]) {
+    if (!body || response.status !== 409) break;
+    await waitForPart(signal, delay);
+    response = await send();
+  }
+  checkResponse(response);
+  if (!response.headers.get('Content-Type')?.includes('application/json'))
     throw Error('Backup unavailable');
   return response;
 }
@@ -146,6 +178,7 @@ async function stageArchive(uid: string, body: string, revision: string, hash: s
     const response = await ownerRequest(uid, '/api/backup?part', signal, {
       method: 'POST', body: part, revision,
     });
+    checkResponse(response);
     const id = response.headers.get('X-Noter-Part');
     if (response.status !== 201 || !id || (await response.text()) !== part)
       throw Error('Backup segment could not be confirmed');
@@ -224,6 +257,7 @@ export function useAutomaticBackup(uid: string, fresh: boolean, notes: Note[] | 
     let busy = false;
     let dirty = true;
     let connection = 0;
+    let retrying = false;
     const offline = () => {
       connection++;
       dirty = true;
@@ -273,6 +307,7 @@ export function useAutomaticBackup(uid: string, fresh: boolean, notes: Note[] | 
           // the wait for changes that arrive during an active check.
           next = performance.now() + 10000;
         }
+        retrying = false;
         if (problem) {
           dirty = true;
           next = performance.now() + interval;
@@ -285,18 +320,27 @@ export function useAutomaticBackup(uid: string, fresh: boolean, notes: Note[] | 
       } catch (error) {
         if (signal.aborted) return;
         dirty = true;
-        // If the device went offline during a read, retry after reconnect.
-        // A failed request on a stable connection still raises an alert.
+        // Resume on reconnect. Give a temporary network failure one quick
+        // retry. A pending attempt never issues a coverage receipt.
         if (started !== connection || !navigator.onLine) {
           next = 0;
           setHistory({ versions, message: 'Waiting for connection' });
           return;
         }
+        const transient = error instanceof TemporaryError || error instanceof TypeError ||
+          (error instanceof DOMException && error.name === 'TimeoutError') ||
+          (error instanceof Error && 'code' in error &&
+            ['unavailable', 'deadline-exceeded', 'auth/network-request-failed'].includes(String(error.code)));
+        if (transient && !retrying) {
+          retrying = true;
+          next = performance.now() + 3000;
+          setHistory({ versions, message: 'Retrying backup…' });
+          return;
+        }
         next = performance.now() + 60000;
-        const message =
-          error instanceof Error && error.message === tooLarge
-            ? tooLarge
-            : 'Backup failed. Noter will retry automatically.';
+        const message = error instanceof Error && error.message === tooLarge ? tooLarge :
+          error instanceof TemporaryError ? error.message + ' Retrying automatically.' :
+          'Backup failed. Noter will retry automatically.';
         setHistory({ versions, message, failed: true });
       } finally {
         busy = false;

@@ -581,6 +581,19 @@ body:has(.editor-shell) {
   font-weight: 700;
 }
 .rank-badge { width: var(--rank-width); }
+.sort-section {
+  position: absolute;
+  right: 28px;
+  z-index: 4;
+  padding: 0 10px;
+  min-height: 35px;
+  background: #78e1c4;
+  color: #082920;
+  font-size: 14px;
+  font-weight: 600;
+  border-radius: 10px;
+  touch-action: manipulation;
+}
 .line-notice {
   position: fixed;
   top: calc(var(--noter-top) + var(--visible-top, 0px) + 60px);

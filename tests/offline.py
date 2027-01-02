@@ -1820,6 +1820,65 @@ def titled_sections(p,browser):
 
 
 
+def manual_section_sort(p,browser):
+    area=p.locator('.tiptap')
+    labels=area.locator('p')
+    def paste(html):
+        area.focus()
+        p.get_by_title('Select All',exact=True).tap()
+        p.keyboard.press('Backspace')
+        area.evaluate("""(el,html)=>{
+          const data=new DataTransfer();
+          data.setData('text/html',html);
+          el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}))
+        }""",html)
+    def choose(index,label):
+        p.locator('[data-line-index]').nth(index).tap()
+        sheet=p.get_by_role('dialog',name='Line details')
+        sheet.get_by_role('button',name=label,exact=True).tap()
+        expect(sheet).to_have_count(0)
+    jobs=('<p data-priority="2">Sweep</p><p data-priority="9" data-minutes="60">Shop</p>'
+          '<p data-priority="9" data-minutes="5" data-manual="1">Call</p><p>Other</p>')
+    initial=['Sweep','Shop','Call','Other']
+    done=['Call','Shop','Sweep','Other']
+    paste('<p><strong><u>Home:</u></strong></p><ol start="3">'+jobs.replace('<p','<li><p').replace('</p>','</p></li>')+
+          '</ol><p><u>Weekend</u></p>'+jobs)
+    original=['Home:',*initial,'Weekend',*initial]
+    first=['Home:',*done,'Weekend',*initial]
+    expect(labels).to_have_text(original)
+    expect(labels.nth(3)).to_have_attribute('data-manual','1')
+    heading=labels.first.locator('u')
+    heading.tap()
+    action=p.get_by_role('button', name='Sort section', exact=True)
+    expect(action).to_be_visible()
+    labels.nth(2).tap()
+    expect(action).to_have_count(0)
+    heading.tap()
+    action.tap()
+    expect(labels).to_have_text(first)
+    expect(area.locator('ol')).to_have_attribute('start','3')
+    expect(area.locator('[data-manual]')).to_have_count(1)
+    p.get_by_title('Undo',exact=True).tap()
+    expect(labels).to_have_text(original)
+    expect(area.locator('[data-manual]')).to_have_count(2)
+    p.get_by_title('Redo',exact=True).tap()
+    expect(labels).to_have_text(first)
+    choose(6,'Sort section')
+    expect(labels).to_have_text(['Home:',*done,'Weekend',*done])
+    expect(area.locator('[data-manual]')).to_have_count(0)
+    synced(p)
+    paste(jobs)
+    expect(labels).to_have_text(initial)
+    choose(2,'Sort note')
+    expect(labels).to_have_text(done)
+    synced(p)
+    tab(p,'Now')
+    expect(p.locator('h1')).to_have_text('Now')
+    tab(p,'Scratch')
+    expect(labels).to_have_text(done)
+    print('PASS',browser,'heading tap, dismissal, section boundaries, dragged tasks, numbered list, time tie, Undo, Redo, whole note and reopen')
+
+
 def manual_order_and_focus(p,browser):
     import base64
     p.bring_to_front()
@@ -1913,6 +1972,7 @@ def manual_order_and_focus(p,browser):
 
 def plan_lines(p, browser):
     manual_order_and_focus(p,browser)
+    manual_section_sort(p,browser)
     titled_sections(p,browser)
     rows=p.locator('.tiptap > p')
     grips=p.locator('[data-line-index]')

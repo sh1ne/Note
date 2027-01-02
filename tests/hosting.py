@@ -1,4 +1,5 @@
 """Verify the public Noter deployment without signing in or reading user data."""
+import hashlib
 import json
 import re
 import subprocess
@@ -47,7 +48,11 @@ def verify(path):
         if headers.get(name) != value:
             raise ValueError(f"{path} has a missing or changed {name} header")
     if path[1:] in FILES:
-        if body != (ROOT / "public" / path[1:]).read_bytes():
+        expected = (ROOT / "public" / path[1:]).read_bytes()
+        if path == "/sw.js":
+            version = hashlib.sha256(request("/")[2]).hexdigest().encode("ascii")
+            expected = expected.replace(b"const build = '';", b"const build = '" + version + b"';")
+        if body != expected:
             raise ValueError(f"{path} differs from this checkout")
     elif b"<title>Noter</title>" not in body:
         raise ValueError(f"{path} did not return the Noter page")

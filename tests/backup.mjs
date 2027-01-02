@@ -151,6 +151,13 @@ fail=true;
 assert.equal((await call('',index,101)).status,503);
 fail=false;
 assert.deepEqual(await (await call()).json(),versions);
+// The index can reach a location that hasn't seen the last part yet.
+// Publishing must be retryable without losing a previous restore point.
+const pendingPart=values.get(keyOf(parts[0]));
+values.delete(keyOf(parts[0]));
+assert.equal((await call('',index,101)).status,409);
+assert.deepEqual(await (await call()).json(),versions);
+values.set(keyOf(parts[0]),pendingPart);
 now.setUTCMinutes(now.getUTCMinutes()+1);
 const committed=await call('',index,101);
 assert.equal(committed.status,201);

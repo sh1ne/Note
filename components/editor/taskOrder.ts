@@ -29,6 +29,13 @@ function rows(doc: Node) {
   return ordered;
 }
 
+function manual(row: Row, value: boolean) {
+  const text = row.list ? row.node.firstChild : row.node;
+  if (text?.type.name !== 'paragraph' || !!text.attrs.manual === value) return;
+  const updated = text.type.create({ ...text.attrs, manual: value }, text.content, text.marks);
+  row.node = row.list ? row.node.copy(row.node.content.replaceChild(0, updated)) : updated;
+}
+
 // User placement wins until that task's plan changes. Adjacent lists of
 // the same type adopt the moved item, including the destination numbering.
 export function moveRow(doc: Node, from: number, to: number) {
@@ -37,11 +44,7 @@ export function moveRow(doc: Node, from: number, to: number) {
   const dest = ordered.findIndex(r => r.pos === to);
   if (source < 0 || dest < 0 || source === dest) return;
   const [row] = ordered.splice(source, 1);
-  const text = row.list ? row.node.firstChild : row.node;
-  if (text?.type.name === 'paragraph' && (row.priority || row.minutes)) {
-    const updated = text.type.create({ ...text.attrs, manual: true }, text.content, text.marks);
-    row.node = row.list ? row.node.copy(row.node.content.replaceChild(0, updated)) : updated;
-  }
+  if (row.priority || row.minutes) manual(row, true);
   if (row.list) {
     const adjacent = [ordered[dest], ordered[dest - 1]].find(r => r?.list?.type === row.list?.type);
     // If the item starts a separate list, don't continue numbering across a title.
@@ -51,17 +54,43 @@ export function moveRow(doc: Node, from: number, to: number) {
   return rebuild(ordered, row.node);
 }
 
-// Only a changed plan triggers a sort, scoped to the edited section.
-export function taskOrder(doc: Node, pos: number, updated: Node) {
+// Tapping a heading targets the rows below it. From a task, find the
+// enclosing section, including any untitled group before the first heading.
+function bounds(ordered: Row[], target: number) {
+  const heading = title(ordered[target]);
+  let start = heading ? target + 1 : target;
+  if (!heading) while (start > 0 && !title(ordered[start - 1])) start--;
+  let end = start;
+  while (end < ordered.length && !title(ordered[end])) end++;
+  return { start, end, heading };
+}
+
+export function sortLabel(doc: Node, pos: number, headingOnly = false) {
+  // An ordinary text tap should never scan the whole document.
+  if (headingOnly) {
+    const node = doc.nodeAt(pos);
+    if (!node || !title({ pos, node, ...details(node) })) return;
+  }
+  const ordered = rows(doc);
+  const target = ordered.findIndex(row => row.pos === pos);
+  if (target < 0) return;
+  const { start, end, heading } = bounds(ordered, target);
+  if (headingOnly && !heading) return;
+  const tasks = ordered.slice(start, end);
+  if (tasks.length < 2 || !tasks.some(task => task.priority)) return;
+  return start === 0 && end === ordered.length ? 'Sort note' : 'Sort section';
+}
+
+// An explicit sort includes dragged tasks. Ordinary plan edits preserve them.
+export function taskOrder(doc: Node, pos: number, updated?: Node) {
   const ordered = rows(doc);
   const target = ordered.findIndex(r => r.pos === pos);
   if (target < 0) throw Error('Invalid task position');
-  ordered[target] = { ...ordered[target], node: updated, ...details(updated) };
-  let start = target, end = target;
-  if (!title(ordered[target])) {
-    while (start > 0 && !title(ordered[start - 1])) start--;
-    while (end < ordered.length && !title(ordered[end])) end++;
-  }
+  if (updated) ordered[target] = { ...ordered[target], node: updated, ...details(updated) };
+  const { start, end, heading } = bounds(ordered, target);
+  if (updated && heading) return rebuild(ordered, updated);
+  if (!updated) for (let i = start; i < end; i++) manual(ordered[i], false);
+  const anchor = ordered[target].node;
 
   // Keep blank lines, pictures and manually placed tasks in their slots.
   const ranked: Row[] = [], other: Row[] = [];
@@ -91,7 +120,7 @@ export function taskOrder(doc: Node, pos: number, updated: Node) {
     ordered[i] = wrapper && row.list?.type === wrapper.type ? { ...row, list: wrapper } : row;
   }
   if (rank !== ranked.length || plain !== other.length) throw Error('Invalid task order');
-  return rebuild(ordered, updated);
+  return rebuild(ordered, anchor);
 }
 
 function rebuild(ordered: Row[], updated: Node) {

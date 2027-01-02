@@ -1,6 +1,7 @@
 // Install the HTML and its hashed dependencies together. Never cache private
 // Firebase responses or substitute HTML for a React Server Component request.
-const version = new URL(self.location.href).searchParams.get('v') || 'initial';
+const build = '';
+const version = build || new URL(self.location.href).searchParams.get('v') || 'initial';
 const name = 'note-shell-' + version;
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
@@ -45,6 +46,14 @@ self.addEventListener('fetch', event => {
     })());
   } else if (request.mode === 'navigate' && !['/login', '/signup'].includes(url.pathname)) {
     event.respondWith((async () => {
+      // Installed launch routes already have a complete versioned shell.
+      // Only public assets come from this cache. Authentication, key checks
+      // and Firebase reads still run in the page. Respect explicit reloads.
+      const launch = url.pathname === '/base/now' || /^\/(my-notebook|book-[a-f0-9-]{36})\/scratch$/.test(url.pathname);
+      if (build && launch && !url.search && request.cache !== 'reload' && request.cache !== 'no-cache') {
+        const shell = await caches.open(name).then(c => c.match('/', { ignoreVary: true })).catch(() => null);
+        if (shell) return shell;
+      }
       try {
         // A stalled connection should not delay an already installed notebook.
         const network = fetch(request);

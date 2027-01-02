@@ -4,16 +4,14 @@ import { type Node } from '@tiptap/pm/model';
 import { Selection } from '@tiptap/pm/state';
 import { closeHistory } from '@tiptap/pm/history';
 import type { Editor } from '@tiptap/react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { details, priorities } from './taskFields';
-import { taskOrder } from './taskOrder';
+import { sortLabel, taskOrder } from './taskOrder';
 import TimeEstimate from './TimeEstimate';
 
 export type PlanTarget = { doc: Node; pos: number; node: Node };
 export function applyPlan(editor: Editor, row: PlanTarget, priority: number, minutes: number) {
-  const { doc, pos, node } = row;
-  if (editor.isDestroyed || editor.view.composing || editor.state.doc !== doc || doc.nodeAt(pos) !== node)
-    return;
+  const { node } = row;
   const text = node.isTextblock ? node : node.firstChild;
   if (!text?.isTextblock) return;
   const previous = details(node);
@@ -21,6 +19,13 @@ export function applyPlan(editor: Editor, row: PlanTarget, priority: number, min
   const updated = text.type.create({ ...text.attrs, manual: false, priority: priority || null, minutes: minutes || null },
     text.content, text.marks);
   const item = node.isTextblock ? updated : node.copy(node.content.replaceChild(0, updated));
+  reorder(editor, row, item);
+}
+
+export function reorder(editor: Editor, row: PlanTarget, item?: Node) {
+  const { doc, pos, node } = row;
+  if (editor.isDestroyed || editor.view.composing || editor.state.doc !== doc || doc.nodeAt(pos) !== node)
+    return;
   const { fragment, landing: newPos } = taskOrder(doc, pos, item);
   if (doc.content.eq(fragment) || !doc.type.validContent(fragment)) return;
   const tr = closeHistory(editor.state.tr);
@@ -39,8 +44,10 @@ export function applyPlan(editor: Editor, row: PlanTarget, priority: number, min
 export default function LinePlan({ editor, row, close }: { editor: Editor; row: PlanTarget; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const outside = useRef(false);
-  const [priority, setPriority] = useState(details(row.node).priority);
-  const [minutes, setMinutes] = useState(details(row.node).minutes);
+  const original = details(row.node);
+  const [priority, setPriority] = useState(original.priority);
+  const [minutes, setMinutes] = useState(original.minutes);
+  const label = useMemo(() => sortLabel(row.doc, row.pos), [row]);
   useEffect(() => {
     const el = dialog.current!;
     el.showModal();
@@ -70,6 +77,9 @@ export default function LinePlan({ editor, row, close }: { editor: Editor; row: 
             aria-pressed={priority === n} onClick={() => setPriority(priority === n ? 0 : n)}>{n}</button>)}
         </div>
         <TimeEstimate minutes={minutes} onChange={setMinutes} />
+        {label && priority === original.priority && minutes === original.minutes &&
+          <button type="button" className="w-full font-semibold text-[var(--accent)]"
+            onClick={() => { close(); reorder(editor, row); }}>{label}</button>}
       </div>
     </dialog>
   );

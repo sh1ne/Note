@@ -137,3 +137,35 @@ assert.deepEqual((await run('medium')).rows, ['Scratch','↻','Preview unavailab
 delete Stack.prototype.setAction;
 assert.equal((await run('medium')).refresh,'↻');
 console.log('PASS Scriptable bundle with simulated pairing, bold, underline, 18 lines, refresh, link, Lock Screen exclusion and damaged data');
+
+// Even on a stalled connection, both entry points should use the installed
+// public shell. Neither a sign-in navigation nor a private API can use it.
+{
+  const origin = 'https://noter.test';
+  const html = await readFile('out/index.html');
+  const sw = await readFile('out/sw.js', 'utf8');
+  const { createHash } = await import('node:crypto');
+  const build = createHash('sha256').update(html).digest('hex');
+  const cached = new Response(html);
+  let handle, network = 0;
+  runInNewContext(sw, {
+    self: { location: { href: origin + '/sw.js?v=previous' },
+      addEventListener(type, fn) { if (type === 'fetch') handle = fn; } },
+    location: { origin }, URL, Response, setTimeout,
+    caches: { async open(name) {
+      assert.equal(name, 'note-shell-' + build);
+      return { match: async path => path === '/' ? cached : undefined };
+    } },
+    fetch: async () => { network++; return new Response('online'); },
+  });
+  function open(path) {
+    let result;
+    handle({ request: { url: origin + path, mode: 'navigate', method: 'GET', cache: 'default' },
+      respondWith(promise) { result = promise; } });
+    return result;
+  }
+  for (const path of ['/base/now', '/my-notebook/scratch']) assert.equal(await open(path), cached);
+  for (const path of ['/login', '/api/widget', '/api/backup']) assert.equal(open(path), undefined);
+  assert.equal(network, 0);
+  console.log('PASS cached launches use this build without waiting for network, private routes excluded');
+}

@@ -4,9 +4,9 @@ import { useEffect, useRef, useState } from 'react';
 import type { Editor } from '@tiptap/react';
 import type { Node } from '@tiptap/pm/model';
 import { Selection, TextSelection, type Transaction } from '@tiptap/pm/state';
-import { moveRow, taskLists as lists } from './taskOrder';
+import { moveRow, sortLabel, taskLists as lists } from './taskOrder';
 import { copyLineText } from './lineCopy';
-import LinePlan, { applyPlan, type PlanTarget } from './LinePlan';
+import LinePlan, { applyPlan, reorder, type PlanTarget } from './LinePlan';
 import { details, duration, estimates, justTyping, timeAfterDrag } from './taskFields';
 import { closeHistory } from '@tiptap/pm/history';
 
@@ -92,6 +92,7 @@ function change(editor: Editor, doc: Node, row: Row, next?: Row) {
 export default function LineControls({ editor }: { editor: Editor }) {
   const layer = useRef<HTMLDivElement>(null);
   const [plan, setPlan] = useState<PlanTarget>();
+  const [sort, setSort] = useState<{ row: PlanTarget; top: number }>();
   const [notice, setNotice] = useState<string>();
   const [rows, setRows] = useState<Row[]>([]);
 
@@ -147,6 +148,24 @@ export default function LineControls({ editor }: { editor: Editor }) {
       area.blur();
       setPlan({ doc: editor.state.doc, pos: row.pos, node: row.node });
     }
+    // Offer sorting on a heading tap without replacing its normal caret.
+    // Keep the button clear of the text, even on long or centered titles.
+    function headingTap(e: Event) {
+      setSort(undefined);
+      if (!(e.target instanceof Element) || !editor.state.selection.empty || editor.view.composing) return;
+      const el = e.target.closest('p,h1,h2,h3,h4,h5,h6');
+      if (!(el instanceof HTMLElement) || el.parentElement !== area) return;
+      const row = touchedRow(editor, el, root);
+      const doc = editor.state.doc;
+      if (!row || !sortLabel(doc, row.pos, true)) return;
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const fits = range.getBoundingClientRect().right < root.getBoundingClientRect().right - 140;
+      const below = el.getBoundingClientRect().top < scroller.getBoundingClientRect().top + 38;
+      const top = row.top + (fits ? 0 : below ? row.height : -36);
+      setSort({ row: { doc, pos: row.pos, node: row.node }, top });
+    }
+    function clearSort() { setSort(undefined); }
     let drag: {
       id: number; doc: Node; row: Row; peers: Row[]; target: Row;
       start: number; y: number; moved: boolean; estimate?: number;
@@ -177,7 +196,16 @@ export default function LineControls({ editor }: { editor: Editor }) {
       });
     }
     function changed({ transaction }: { transaction: Transaction }) {
-      if (!transaction.docChanged) return;
+      if (!transaction.docChanged) {
+        // WebKit can deliver the caret transaction after the heading click.
+        // Keep its button for a collapsed caret in that same heading.
+        if (transaction.selectionSet) {
+          const { empty, $from } = transaction.selection;
+          setSort(prev => prev && empty && $from.depth === 1 && $from.before() === prev.row.pos ? prev : undefined);
+        }
+        return;
+      }
+      clearSort();
       request++;
       released = undefined;
       if (drag || swipe) clear();
@@ -366,6 +394,10 @@ export default function LineControls({ editor }: { editor: Editor }) {
     root.addEventListener('pointercancel', clear);
     root.addEventListener('lostpointercapture', clear);
     root.addEventListener('keydown', keyboard);
+    area.addEventListener('click', headingTap);
+    area.addEventListener('noter-text-tap', headingTap);
+    area.addEventListener('blur', clearSort);
+    root.addEventListener('pointerdown', clearSort);
     area.addEventListener('touchstart', start, {passive:true});
     area.addEventListener('touchmove', slide, {passive:false});
     area.addEventListener('touchend', end, {passive:false});
@@ -386,6 +418,10 @@ export default function LineControls({ editor }: { editor: Editor }) {
       root.removeEventListener('pointercancel', clear);
       root.removeEventListener('lostpointercapture', clear);
       root.removeEventListener('keydown', keyboard);
+      area.removeEventListener('click', headingTap);
+      area.removeEventListener('noter-text-tap', headingTap);
+      area.removeEventListener('blur', clearSort);
+      root.removeEventListener('pointerdown', clearSort);
       area.removeEventListener('touchstart', start);
       area.removeEventListener('touchmove', slide);
       area.removeEventListener('touchend', end);
@@ -426,6 +462,9 @@ export default function LineControls({ editor }: { editor: Editor }) {
         );
       })}
     </div>
+    {sort && <button type="button" className="sort-section" style={{ top: sort.top }}
+      onMouseDown={e => e.preventDefault()}
+      onClick={() => { setSort(undefined); reorder(editor, sort.row); }}>Sort section</button>}
     {plan && <LinePlan editor={editor} row={plan} close={() => setPlan(undefined)} />}
     {notice && <div className="line-notice" aria-live="polite">{notice}</div>}
   </>;
